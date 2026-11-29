@@ -98,7 +98,7 @@ public partial class FlowCheck : Node
             case 5:
                 Check(_main.Tutorial != null && _main.Tutorial.Active && Sim.TutorialStep == 0, "the tutorial starts at step 1");
                 Check(_main.Hud.GuideVisible, "the tutorial guide shows");
-                _main.Tutorial.Advance();
+                _main.Tutorial!.Advance();
                 Check(Sim.TutorialStep == 1, "Next moves the tutorial on");
                 _main.SaveNow();
                 _stage = 6;
@@ -107,7 +107,7 @@ public partial class FlowCheck : Node
             case 6:
                 Check(Sim.TutorialStep == 1 && _main.Tutorial != null && _main.Tutorial.Active, "a loaded tutorial resumes at the same step");
                 Check(Sim.NextRainIn > 10_000, "the tutorial still holds the rain back after loading");
-                _main.Tutorial.Finish();
+                _main.Tutorial!.Finish();
                 Check(Sim.TutorialStep == -1, "skipping ends the tutorial");
                 SaveSlot.Delete();
                 LineageStore.Delete();
