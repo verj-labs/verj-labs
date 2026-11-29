@@ -33,8 +33,17 @@ public partial class FlowCheck : Node
         throw new InvalidOperationException(what);
     }
 
+    private static int _afterQuit = -1;
+
     public override void _Process(double delta)
     {
+        // After the last check, let the scene settle for a moment before quitting: quitting a few
+        // frames after a scene change can leave Godot waiting on background work at shutdown.
+        if (_afterQuit >= 0)
+        {
+            if (++_afterQuit == 60) GetTree().Quit(0);
+            return;
+        }
         // Give each scene a few frames to settle (menus build, views draw).
         if (++_frames != 5) return;
         try { RunStage(); }
@@ -125,7 +134,7 @@ public partial class FlowCheck : Node
                 SaveSlot.Delete();
                 LineageStore.Delete();
                 GD.Print("FLOW OK");
-                GetTree().Quit(0);
+                _afterQuit = 0;
                 break;
         }
     }
