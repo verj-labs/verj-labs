@@ -37,13 +37,16 @@ public partial class BuildingsView : Node3D
 
     public void Init(Sim sim) => _sim = sim;
 
-    public static float WeaponHeight(Kind k) => k switch
+    public static float WeaponHeight(BuildingDef d) => d.Model switch
     {
-        Kind.ArcherTower => 2.72f,
-        Kind.Catapult => 0.53f,
-        Kind.Ballista => 0.98f,
-        _ => 0,
+        "tower" => 2.72f,
+        "platform" => 0.53f,
+        "bastion" => 0.98f,
+        "cauldron" => 0.58f,
+        _ => (d.Tower?.Height ?? 1.2f) * 0.8f,
     };
+
+    private static bool HasAmmo(BuildingDef d) => d.Tower != null && !d.Tower.Infinite;
 
     public void Sync(float alpha, double delta)
     {
@@ -68,32 +71,32 @@ public partial class BuildingsView : Node3D
         AddChild(root);
         var v = new View { B = b, Root = root };
         v.Body = new MeshInstance3D();
-        if (!b.Def.IsWall) SetMesh(v.Body, Models.Building(b.Kind));
+        if (!b.Def.Wall) SetMesh(v.Body, Models.Building(b.Def));
         root.AddChild(v.Body);
-        if (b.Kind == Kind.ArcherTower || b.Kind == Kind.Catapult || b.Kind == Kind.Ballista)
+        if (b.Def.Tower != null && !b.Def.Hall)
         {
-            v.Weapon = new MeshInstance3D { Position = new Vector3(0, WeaponHeight(b.Kind), 0) };
-            SetMesh(v.Weapon, Models.Weapon(b.Kind));
+            v.Weapon = new MeshInstance3D { Position = new Vector3(0, WeaponHeight(b.Def), 0) };
+            SetMesh(v.Weapon, Models.Weapon(b.Def));
             root.AddChild(v.Weapon);
         }
-        if (b.Def.Ammo != null)
+        if (HasAmmo(b.Def))
         {
-            float top = b.Kind == Kind.ArcherTower ? 4.6f : b.Kind == Kind.Ballista ? 2.3f : 2.2f;
+            float top = b.Def.Model == "tower" ? 4.6f : WeaponHeight(b.Def) + 1.5f;
             v.AmmoBar = Bar(root, top);
             v.Flag = new MeshInstance3D { Mesh = FlagMesh(), MaterialOverride = Mats.Solid };
             root.AddChild(v.Flag);
         }
-        v.HpBar = Bar(root, b.Def.IsWall ? 1.9f : b.Kind == Kind.TownHall ? 4.6f : b.Def.Ammo != null ? (b.Kind == Kind.ArcherTower ? 4.35f : 1.95f) : 2.0f);
+        v.HpBar = Bar(root, b.Def.Wall ? 1.9f : b.Def.Hall ? 4.6f : HasAmmo(b.Def) ? (b.Def.Model == "tower" ? 4.35f : WeaponHeight(b.Def) + 1.25f) : 2.0f);
         v.HpBar.SetInstanceShaderParameter("bar_color", Palette.Bad);
-        if (b.Kind is Kind.TownHall or Kind.ArcherTower or Kind.Depot or Kind.Outpost or Kind.Ballista or Kind.Catapult or Kind.Forge)
+        if (b.Def.Hall || b.Def.Tower != null || b.Def.Storage?.Front == true || b.Def.Territory > 0 || b.Def.Model == "forge")
         {
             v.Light = new OmniLight3D
             {
                 LightColor = Palette.Fire,
-                OmniRange = b.Kind == Kind.TownHall ? 9 : 6,
+                OmniRange = b.Def.Hall ? 9 : 6,
                 LightEnergy = 0,
                 ShadowEnabled = false,
-                Position = new Vector3(0.9f, b.Kind == Kind.ArcherTower ? 3.1f : 1.6f, 0.9f),
+                Position = new Vector3(b.Size * 0.45f, b.Def.Model == "tower" ? 3.1f : 1.6f, b.Size * 0.45f),
             };
             root.AddChild(v.Light);
         }
@@ -146,9 +149,9 @@ public partial class BuildingsView : Node3D
             v.Body.Scale = Vector3.One;
             v.Body.Visible = true;
         }
-        if (b.Def.IsWall) UpdateWall(v);
+        if (b.Def.Wall) UpdateWall(v);
 
-        bool supplyThing = b.Def.Ammo != null || b.Def.IsStorage;
+        bool supplyThing = HasAmmo(b.Def) || b.Def.IsStorage;
         float dim = SupplyView && !supplyThing ? 0.85f : 0;
         float flash = Mathf.Clamp(1 - (_sim.Time - b.DamagedAt) * 4, 0, 1) * 0.6f;
         v.Body.SetInstanceShaderParameter("dim", dim);
@@ -156,20 +159,20 @@ public partial class BuildingsView : Node3D
 
         if (v.Weapon != null)
         {
-            v.Weapon.Visible = b.Built && (b.Kind != Kind.ArcherTower || b.Crewed);
-            float yaw = b.Kind == Kind.ArcherTower ? -b.Aim : -(b.Aim + Mathf.Pi / 2);
+            v.Weapon.Visible = b.Built && (b.Def.Tower!.Shot != "arrow" || _sim.Crewed(b));
+            float yaw = b.Def.Tower!.Shot == "arrow" ? -b.Aim : -(b.Aim + Mathf.Pi / 2);
             var cur = v.Weapon.Rotation;
             v.Weapon.Rotation = new Vector3(0, Mathf.LerpAngle(cur.Y, yaw, Mathf.Min(1, dt * 8)), 0);
             if (b.LastShot > v.LastShot) { v.LastShot = b.LastShot; v.Recoil = 1; }
             v.Recoil = Mathf.Max(0, v.Recoil - dt * 4);
-            var basePos = new Vector3(0, WeaponHeight(b.Kind), 0);
+            var basePos = new Vector3(0, WeaponHeight(b.Def), 0);
             var back = new Vector3(Mathf.Cos(b.Aim), 0, Mathf.Sin(b.Aim)) * -0.12f * v.Recoil;
             v.Weapon.Position = basePos + back;
             v.Weapon.SetInstanceShaderParameter("dim", dim * 0.5f);
         }
         if (v.AmmoBar != null)
         {
-            float f = b.AmmoFraction;
+            float f = _sim.AmmoFraction(b);
             bool low = f <= Config.CriticalAmmo;
             var col = Palette.AmmoColor(f);
             if (low && f > 0 && Mathf.PosMod(_time, 0.8f) < 0.4f) col = col.Lightened(0.45f);
@@ -178,8 +181,8 @@ public partial class BuildingsView : Node3D
             v.AmmoBar.SetInstanceShaderParameter("bar_color", col);
             v.AmmoBar.Scale = Vector3.One * (SupplyView ? 1.6f : 1f);
             // The flag flies while there is ammo and drops when the tower is dry.
-            bool dry = b.Ammo == 0;
-            float top = b.Kind == Kind.ArcherTower ? 3.75f : b.Kind == Kind.Ballista ? 1.0f : 0.55f;
+            bool dry = _sim.Loaded(b) == 0;
+            float top = b.Def.Model == "tower" ? 3.75f : WeaponHeight(b.Def) + 0.05f;
             var target = new Vector3(-0.75f, dry ? top - 0.55f : top, -0.75f);
             v.Flag!.Position = v.Flag.Position.Lerp(target, Mathf.Min(1, dt * 3));
             v.Flag.Visible = b.Built;
@@ -187,9 +190,9 @@ public partial class BuildingsView : Node3D
         }
         if (v.HpBar != null)
         {
-            bool show = b.Hp < b.Def.Hp - 1 && b.Built && !SupplyView;
+            bool show = b.Hp < b.MaxHp - 1 && b.Built && !SupplyView;
             v.HpBar.Visible = show;
-            if (show) v.HpBar.SetInstanceShaderParameter("fill", b.Hp / b.Def.Hp);
+            if (show) v.HpBar.SetInstanceShaderParameter("fill", b.Hp / b.MaxHp);
         }
         if (v.Light != null)
         {
@@ -207,11 +210,11 @@ public partial class BuildingsView : Node3D
         for (int d = 0; d < 4; d++)
         {
             var n = _sim.BuildingAt(b.X + dx[d], b.Y + dy[d]);
-            if (n != null && n.Def.IsWall) mask |= 1 << d;
+            if (n != null && n.Def.Wall) mask |= 1 << d;
         }
         if (mask == v.WallMask) return;
         v.WallMask = mask;
-        SetMesh(v.Body, Models.Wall(b.Kind, mask));
+        SetMesh(v.Body, Models.Wall(b.Def, mask));
     }
 
     private static void SetMesh(MeshInstance3D mi, Mesh? mesh)

@@ -36,6 +36,7 @@ uniform float show_territory = 0.0;
 uniform float supply = 0.0;
 uniform float map_size = 72.0;
 uniform float night = 0.0;
+uniform float fog = 0.0;
 varying vec3 wpos;
 void vertex() {
     wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -57,6 +58,12 @@ void fragment() {
         }
     }
     c = mix(c, c * 0.3 + vec3(0.004, 0.006, 0.01), supply * 0.85);
+    if (inside && fog > 0.5) {
+        // Unexplored: dark; explored but out of sight: dimmed.
+        float seen = smoothstep(0.3, 0.7, o.b), sight = smoothstep(0.3, 0.7, o.a);
+        c = mix(c * 0.08, c * mix(0.6, 1.0, sight), seen);
+        EMISSION *= seen;
+    }
     ALBEDO = c;
     ROUGHNESS = 0.96;
 }";

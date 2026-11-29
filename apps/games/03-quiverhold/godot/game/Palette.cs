@@ -50,14 +50,5 @@ public static class Palette
 
     public static Color AmmoColor(float f) => f <= 0.001f ? Bad : f <= 0.25f ? Warn : Good;
 
-    public static Color GoodColor(Core.Good g) => g switch
-    {
-        Core.Good.Log => Wood,
-        Core.Good.Stone => Stone,
-        Core.Good.Ore => Rust,
-        Core.Good.Food => Crop,
-        Core.Good.Arrows => new Color(0.95f, 0.85f, 0.5f),
-        Core.Good.Shot => new Color(0.75f, 0.75f, 0.72f),
-        _ => new Color(0.55f, 0.6f, 0.7f),
-    };
+    public static Color GoodColor(Core.GoodDef g) => Models.Hex(g.Color);
 }

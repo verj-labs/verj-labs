@@ -16,7 +16,9 @@ PC version sells.
 **Engine:** recommended **Unity 6 with ECS (DOTS)** for the horde and the simulation; see §10 for the
 comparison with Godot and Unreal. The studio is not tied to one engine: each game picks the engine
 and 2D or 3D that suits it. **The first playable (0.1) is built in Godot 4.7 with C#**, with the
-rules in engine-free C# so they can move to Unity; see DECISIONS.md (2026-11-29).
+rules in engine-free C# so they can move to Unity; see DECISIONS.md (2026-11-29). From 0.2 every
+game-specific number and name below lives in the content pack `godot/content/medieval/`, so
+this document describes the design and the pack is the source of truth for values.
 
 **Price (planned):** US$14.99 to 19.99 in Early Access.
 

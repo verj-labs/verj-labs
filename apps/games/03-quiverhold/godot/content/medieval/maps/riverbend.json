@@ -1,0 +1,25 @@
+{
+  "id": "riverbend", "name": "Riverbend", "kind": "campaign", "order": 2, "locked": true,
+  "description": "A river splits the valley. The nests are on the far bank; the iron is too. Hold the two fords.",
+  "size": 72, "seed": 311, "days": 8, "hallX": 24, "hallY": 34,
+  "startGoods": { "log": 60, "stone": 24, "food": 60, "arrows": 80, "gold": 60 },
+  "terrain": [
+    { "op": "noise", "resource": "fertile", "scale": 8, "mix": 1, "seed": 3, "threshold": 0.52, "rect": [0, 42, 44, 71] },
+    { "op": "noise", "resource": "forest", "scale": 6, "threshold": 0.36, "rect": [6, 20, 18, 52] },
+    { "op": "noise", "resource": "forest", "scale": 6, "threshold": 0.6, "minDist": 9 },
+    { "op": "line", "resource": "water", "width": 3, "seed": 2,
+      "points": [ [48, 0], [50, 18], [46, 36], [50, 56], [48, 71] ], "gaps": [1, 3] },
+    { "op": "blob", "resource": "rock", "x": 33, "y": 46, "r": 2.4, "seed": 11 },
+    { "op": "blob", "resource": "rock", "x": 18, "y": 18, "r": 2.2, "seed": 12 },
+    { "op": "blob", "resource": "iron", "x": 60, "y": 32, "r": 2.6, "seed": 14 },
+    { "op": "blob", "resource": "iron", "x": 30, "y": 8, "r": 1.8, "seed": 15 },
+    { "op": "clear", "x": 25.5, "y": 35.5, "r": 5 }
+  ],
+  "nests": [
+    { "name": "the north-east", "x": 69, "y": 8, "firstDay": 1 },
+    { "name": "the south-east", "x": 69, "y": 64, "firstDay": 3 },
+    { "name": "the north", "x": 30, "y": 1, "firstDay": 5 }
+  ],
+  "unlocks": ["iron_hills"],
+  "rewards": ["stable", "deep_mines"]
+}

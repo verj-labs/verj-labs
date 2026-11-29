@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Quiverhold.Core;
 
@@ -14,9 +15,10 @@ public partial class UnitsView : Node3D
 {
     private Sim _sim = null!;
     private MultiMesh _carriers = null!;
-    private readonly MultiMesh[] _goods = new MultiMesh[Goods.Count];
-    private readonly Dictionary<EnemyKind, MultiMesh> _enemies = new();
-    private readonly MultiMesh[] _shots = new MultiMesh[3];
+    private MultiMesh _carts = null!;
+    private MultiMesh[] _goods = Array.Empty<MultiMesh>();
+    private MultiMesh[] _enemies = Array.Empty<MultiMesh>();
+    private readonly Dictionary<string, MultiMesh> _shots = new();
     private MultiMesh _puffs = null!;
     private MeshInstance3D _routes = null!;
     private ImmediateMesh _routeMesh = null!;
@@ -39,9 +41,10 @@ public partial class UnitsView : Node3D
     {
         _sim = sim;
         _carriers = Multi(Models.SettlerMesh(), true);
-        for (int g = 0; g < Goods.Count; g++) _goods[g] = Multi(Models.Carried((Good)g), false);
-        foreach (EnemyKind k in Enum.GetValues(typeof(EnemyKind))) _enemies[k] = Multi(Models.Enemy(k), true);
-        for (int s = 0; s < 3; s++) _shots[s] = Multi(Models.Shot((ShotKind)s), false);
+        _carts = Multi(Models.Cart(), true);
+        _goods = sim.C.Goods.Select(g => Multi(Models.Carried(g), false)).ToArray();
+        _enemies = sim.C.Enemies.Select(e => Multi(Models.Enemy(e), true)).ToArray();
+        foreach (var shot in new[] { "arrow", "arc", "bolt", "pour" }) ShotMesh(shot);
         var puffMesh = new MeshKit().Blob(Vector3.Zero, Vector3.One * 0.5f, Colors.White, 5, 9).Commit();
         var pm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = puffMesh };
         AddChild(new MultiMeshInstance3D { Multimesh = pm, MaterialOverride = Mats.Puff, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
@@ -49,6 +52,12 @@ public partial class UnitsView : Node3D
         _routeMesh = new ImmediateMesh();
         _routes = new MeshInstance3D { Mesh = _routeMesh, MaterialOverride = Mats.Line, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         AddChild(_routes);
+    }
+
+    private MultiMesh ShotMesh(string shot)
+    {
+        if (!_shots.TryGetValue(shot, out var mm)) _shots[shot] = mm = Multi(Models.Shot(shot), false);
+        return mm;
     }
 
     private MultiMesh Multi(Mesh mesh, bool custom)
@@ -75,59 +84,57 @@ public partial class UnitsView : Node3D
 
     private void DrawCarriers(float alpha)
     {
-        int n = 0;
-        foreach (var c in _sim.Carriers) if (!c.Dead && c.Visible) n++;
-        _carriers.InstanceCount = n;
-        var counts = new int[Goods.Count];
-        foreach (var c in _sim.Carriers) if (!c.Dead && c.Visible && c.Amount > 0) counts[(int)c.Carrying]++;
-        for (int g = 0; g < Goods.Count; g++) _goods[g].InstanceCount = counts[g];
+        int people = 0, carts = 0;
+        foreach (var c in _sim.Carriers)
+            if (!c.Dead && c.Visible) { if (c.IsCart) carts++; else people++; }
+        _carriers.InstanceCount = people;
+        _carts.InstanceCount = carts;
+        var counts = new int[_goods.Length];
+        foreach (var c in _sim.Carriers) if (!c.Dead && c.Visible && c.Amount > 0 && c.Carrying >= 0) counts[c.Carrying]++;
+        for (int g = 0; g < _goods.Length; g++) _goods[g].InstanceCount = counts[g];
         Array.Clear(counts);
-        int k = 0;
+        int k = 0, kc = 0;
         foreach (var c in _sim.Carriers)
         {
             if (c.Dead || !c.Visible) continue;
             bool moving = c.Moving;
-            float bob = moving ? MathF.Abs(MathF.Sin(c.Walk * 4.5f)) * 0.05f : 0;
-            float sway = moving ? MathF.Sin(c.Walk * 4.5f) * 0.12f : 0;
+            float bob = moving && !c.IsCart ? MathF.Abs(MathF.Sin(c.Walk * 4.5f)) * 0.05f : 0;
+            float sway = moving && !c.IsCart ? MathF.Sin(c.Walk * 4.5f) * 0.12f : 0;
             var pos = Lerp(c.PrevX, c.PrevY, c.X, c.Y, alpha, bob);
             var basis = new Basis(Vector3.Up, -c.Facing) * new Basis(Vector3.Right, sway);
             var xf = new Transform3D(basis, pos);
-            _carriers.SetInstanceTransform(k, xf);
-            _carriers.SetInstanceCustomData(k, new Color(c.State == CarrierState.Fleeing ? 0.35f : 0, 0, 0, 0));
-            k++;
-            if (c.Amount <= 0) continue;
-            int g = (int)c.Carrying;
-            _goods[g].SetInstanceTransform(counts[g]++, xf);
+            var flash = new Color(c.State == CarrierState.Fleeing ? 0.35f : 0, 0, 0, 0);
+            if (c.IsCart) { _carts.SetInstanceTransform(kc, xf); _carts.SetInstanceCustomData(kc++, flash); }
+            else { _carriers.SetInstanceTransform(k, xf); _carriers.SetInstanceCustomData(k++, flash); }
+            if (c.Amount <= 0 || c.Carrying < 0) continue;
+            var load = c.IsCart ? new Transform3D(basis.Scaled(new Vector3(1.4f, 1, 1.4f)), pos + new Vector3(0, -0.05f, 0)) : xf;
+            _goods[c.Carrying].SetInstanceTransform(counts[c.Carrying]++, load);
         }
     }
 
     private void DrawEnemies(float alpha)
     {
-        var counts = new Dictionary<EnemyKind, int>();
-        foreach (var k in _enemies.Keys) counts[k] = 0;
-        foreach (var e in _sim.Enemies) if (!e.Dead) counts[e.Kind]++;
-        foreach (var (k, mm) in _enemies) mm.InstanceCount = counts[k];
-        foreach (var k in _enemies.Keys) counts[k] = 0;
+        var counts = new int[_enemies.Length];
+        foreach (var e in _sim.Enemies) if (!e.Dead && _sim.IsVisible(e.X, e.Y)) counts[e.Def.Index]++;
+        for (int k = 0; k < _enemies.Length; k++) _enemies[k].InstanceCount = counts[k];
+        Array.Clear(counts);
         foreach (var e in _sim.Enemies)
         {
-            if (e.Dead) continue;
-            var mm = _enemies[e.Kind];
+            if (e.Dead || !_sim.IsVisible(e.X, e.Y)) continue;
+            var mm = _enemies[e.Def.Index];
             float t = e.Anim;
             float h = 0, pitch = 0, scale = 1;
             Vector3 stretch = Vector3.One;
-            switch (e.Kind)
+            if (e.Def.Flying)
             {
-                case EnemyKind.Crow:
-                    h = 1.4f + MathF.Sin(_time * 3 + e.Id) * 0.2f;
-                    stretch = new Vector3(1, 1, 0.35f + 0.65f * MathF.Abs(MathF.Sin(_time * 14 + e.Id)));
-                    break;
-                case EnemyKind.Heart:
-                    scale = 1 + MathF.Sin(_time * 2.5f) * 0.06f;
-                    break;
-                default:
-                    h = MathF.Abs(MathF.Sin(t * 3)) * 0.04f;
-                    pitch = MathF.Sin(t * 3) * 0.08f;
-                    break;
+                h = 1.4f + MathF.Sin(_time * 3 + e.Id) * 0.2f;
+                stretch = new Vector3(1, 1, 0.35f + 0.65f * MathF.Abs(MathF.Sin(_time * 14 + e.Id)));
+            }
+            else if (e.Def.Boss) scale = 1 + MathF.Sin(_time * 2.5f) * 0.06f;
+            else
+            {
+                h = MathF.Abs(MathF.Sin(t * 3)) * 0.04f;
+                pitch = MathF.Sin(t * 3) * 0.08f;
             }
             if (e.Attacking) pitch += MathF.Max(0, MathF.Sin(_time * 9 + e.Id)) * 0.35f;
             // Rising out of the nest for the first second.
@@ -135,18 +142,18 @@ public partial class UnitsView : Node3D
             var pos = Lerp(e.PrevX, e.PrevY, e.X, e.Y, alpha, h);
             var basis = new Basis(Vector3.Up, -e.Facing) * new Basis(Vector3.Back, -pitch);
             basis = basis.Scaled(stretch * scale);
-            int i = counts[e.Kind]++;
+            int i = counts[e.Def.Index]++;
             mm.SetInstanceTransform(i, new Transform3D(basis, pos));
-            mm.SetInstanceCustomData(i, new Color(e.HitFlash, 0, 0, 0));
+            mm.SetInstanceCustomData(i, new Color(MathF.Max(e.HitFlash, e.BurnTime > 0 ? 0.25f : 0), 0, 0, 0));
         }
     }
 
     private void DrawShots(float alpha)
     {
-        var counts = new int[3];
-        foreach (var p in _sim.Projectiles) if (!p.Done) counts[(int)p.Kind]++;
-        for (int s = 0; s < 3; s++) _shots[s].InstanceCount = counts[s];
-        Array.Clear(counts);
+        var counts = new Dictionary<string, int>();
+        foreach (var p in _sim.Projectiles) if (!p.Done) { ShotMesh(p.Shot); counts[p.Shot] = counts.GetValueOrDefault(p.Shot) + 1; }
+        foreach (var (shot, mm) in _shots) mm.InstanceCount = counts.GetValueOrDefault(shot);
+        counts.Clear();
         foreach (var p in _sim.Projectiles)
         {
             if (p.Done) continue;
@@ -160,8 +167,10 @@ public partial class UnitsView : Node3D
             var side = MathF.Abs(x.Y) > 0.98f ? Vector3.Forward : Vector3.Up;
             var z = x.Cross(side).Normalized();
             var y = z.Cross(x);
-            var basis = p.Kind == ShotKind.Stone ? new Basis(Vector3.Up, _time * 5) : new Basis(x, y, z);
-            _shots[(int)p.Kind].SetInstanceTransform(counts[(int)p.Kind]++, new Transform3D(basis, pos));
+            var basis = p.Splash > 0 ? new Basis(Vector3.Up, _time * 5) : new Basis(x, y, z);
+            int n = counts.GetValueOrDefault(p.Shot);
+            counts[p.Shot] = n + 1;
+            _shots[p.Shot].SetInstanceTransform(n, new Transform3D(basis, pos));
         }
     }
 
@@ -182,6 +191,9 @@ public partial class UnitsView : Node3D
                 case EffectKind.Built: Burst(at + Vector3.Up, 8 + fx.Size * 2, new Color(1f, 0.85f, 0.4f), 0.15f, 0.05f, 1.0f, 1.6f, rise: 1.5f); break;
                 case EffectKind.Burned: Burst(at, 6, new Color(1f, 0.55f, 0.2f), 0.2f, 0.5f, 1.4f, 0.8f, rise: 1.2f); break;
                 case EffectKind.Spawned: Burst(at, 8, new Color(0.45f, 0.75f, 0.35f), 0.25f, 0.7f, 1.0f, 1.8f); break;
+                case EffectKind.Trade: Burst(at + Vector3.Up * 1.2f, 5, new Color(1f, 0.85f, 0.25f), 0.1f, 0.05f, 0.9f, 0.6f, rise: 1.2f); break;
+                case EffectKind.Upgraded: Burst(at + Vector3.Up, 12, new Color(0.5f, 0.8f, 1f), 0.15f, 0.05f, 1.2f, 1.4f, rise: 1.8f); break;
+                case EffectKind.Burning: Burst(at + Vector3.Up * 0.4f, 1, new Color(1f, 0.5f, 0.15f), 0.12f, 0.3f, 0.5f, 0.3f, rise: 1.5f); break;
             }
         }
         _sim.Effects.Clear();
@@ -212,13 +224,13 @@ public partial class UnitsView : Node3D
         foreach (var b in _sim.Buildings)
         {
             if (!b.Built || b.Dead || b.Status != "Working") continue;
-            if (b.Kind is not (Kind.Fletcher or Kind.Forge or Kind.Stonecutter or Kind.House or Kind.LumberCamp)) continue;
+            if (b.Def.Model is not ("workshop" or "forge" or "kiln" or "camp" or "tarpit")) continue;
             _smoke.TryGetValue(b.Id, out float t);
             t -= dt;
             if (t <= 0)
             {
                 t = 0.9f + (float)_rng.NextDouble() * 0.6f;
-                var at = new Vector3(b.CX + 0.3f, b.Kind == Kind.Forge ? 1.9f : 1.45f, b.CY - 0.45f);
+                var at = new Vector3(b.CX + 0.3f, b.Def.Model is "forge" or "kiln" ? 1.9f : 1.45f, b.CY - 0.45f);
                 _live.Add(new Puff { P = at, V = new Vector3(0.15f, 0.6f, 0.05f), Life = 2.6f, Max = 2.6f, S0 = 0.2f, S1 = 0.75f, C = new Color(0.6f, 0.58f, 0.56f) });
             }
             _smoke[b.Id] = t;
@@ -258,8 +270,8 @@ public partial class UnitsView : Node3D
         foreach (var c in _sim.Carriers)
         {
             if (c.Dead || !c.Visible || !c.Moving || c.Job == null) continue;
-            var col = c.Amount > 0 ? Palette.GoodColor(c.Carrying) : new Color(1, 1, 1, 0.5f);
-            if (c.Amount > 0 && Goods.IsAmmo(c.Carrying)) col = new Color(1f, 0.85f, 0.3f);
+            var col = c.Amount > 0 && c.Carrying >= 0 ? Palette.GoodColor(_sim.C.Goods[c.Carrying]) : new Color(1, 1, 1, 0.5f);
+            if (c.Amount > 0 && c.Carrying >= 0 && _sim.C.Goods[c.Carrying].IsAmmo) col = new Color(1f, 0.85f, 0.3f);
             if (!any) { _routeMesh.SurfaceBegin(Mesh.PrimitiveType.Lines); any = true; }
             var prev = Lerp(c.PrevX, c.PrevY, c.X, c.Y, alpha, 0.12f);
             for (int k = c.PathIndex; k < c.Path.Count; k++)

@@ -3,6 +3,68 @@
 Product and design decisions, newest first, with the reasons. The numbers behind them are in
 [`MARKET_RESEARCH.md`](MARKET_RESEARCH.md).
 
+## 2026-11-29: 0.2, every system as data
+
+### The engine is generic; the theme is a content pack
+
+- The theme may change (a cyberpunk game would have no arrows) and so may the name. So nothing
+  game-specific stays in code: goods, resources, recipes, buildings, ammunition, enemies,
+  waves, maps, doctrines, achievements and the words of the game are JSON in
+  `godot/content/<theme>/`. The code has generic systems (producer, harvester, planter, tower,
+  storage, market, treasury, work orders, flow fields, fog) that read components, not names.
+- Changing the core loop becomes editing numbers and lines of JSON. A pack is validated on load
+  and every broken reference is reported with its file and entry.
+- A second pack, `neon`, is kept in the repository and tested: the same engine makes bullets
+  from scrap and rail slugs from alloy with credits for money. It is the proof that the systems
+  are not medieval in disguise; it is not a design.
+
+### Buildings are made of components
+
+- A building is a list of optional parts (`producer`, `harvester`, `planter`, `tower`, `storage`,
+  `market`, `housing`, `territory`, `sight`, `carts`, `wall`, `gate`, `road`, `upgrades`). New
+  kinds of building are new combinations, usually with no code.
+
+### Foresters, and young trees that are left to grow
+
+- Felled forest is replanted by a Forester; saplings grow back over about two minutes. Lumber
+  camps skip trees that are not grown, so a forester and a camp together are sustainable.
+
+### Gold is a treasury, not a carried good
+
+- Gold comes from taxes at dawn, bounties and selling at a market, and is spent on buying, some
+  buildings (the stable) and top upgrades. Carrying coins around would add traffic without a
+  decision; the market's goods are still carried both ways.
+- Market orders are stock lines ("sell stone above 150", "buy food below 25"), not one-off
+  trades, so the market runs itself the way the rest of the settlement does.
+
+### Upgrades are work orders
+
+- An upgrade's goods are carried to the building and a builder fits it, like construction. It
+  keeps upgrades inside the supply game instead of an instant purchase.
+
+### Carts only on roads
+
+- A stable's carts carry four loads but only along roads, so roads become a real investment.
+  A cart may leave a road only to get back onto it, slowly.
+
+### Landing is a choice, and the map is visible while choosing
+
+- The Town Hall is placed by the player, not too close to a nest. During landing the whole map is
+  shown; after it, fog of war applies and only what buildings see is explored.
+
+### Saves are the whole state
+
+- A save stores every building, carrier (with its job and path), enemy, projectile, queued spawn,
+  the clock and the random generator. A test saves in the middle of a wave, loads, plays both a
+  minute further and checks they are identical.
+
+### The bot is generic too
+
+- The bot reads components (whatever harvests the main building material, whatever makes each
+  tower's ammo) so it plays any map of any pack. It wins every campaign map (Ashen Vale on
+  Normal, the rest on Easy) and the neon map's first nights. It is a floor for balance, not a
+  target: it loses many buildings that a player would protect.
+
 ## 2026-11-29: 0.1, the first playable map in Godot
 
 ### Godot 4.7 with C# for the first playable, Unity stays the target

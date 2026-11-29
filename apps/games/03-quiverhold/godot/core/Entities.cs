@@ -3,103 +3,108 @@ using System.Collections.Generic;
 
 namespace Quiverhold.Core;
 
+public enum Priority { Low, Normal, High }
+public enum Outcome { Playing, Victory, Defeat }
+public enum Phase { Landing, Playing, Ended }
+public enum CarrierState { Idle, ToSource, ToDest, Building, Fleeing, Sheltered, Returning }
+public enum JobKind { Haul, Build, Repair }
+public enum Severity { Info, Warning, Danger }
+public enum EffectKind { Hit, Splash, EnemyDied, CarrierDied, BuildingLost, Built, Burned, Spawned, Trade, Upgraded, Burning }
+
+/// <summary>Engine-wide constants that are not part of a theme. Theme numbers live in content.</summary>
 public static class Config
 {
-    public const float Tick = 0.1f;               // simulation step, seconds
-    public const int MapSize = 72;
-    public const float DayLength = 240f;          // a full day and night
-    public const float NightStart = 160f;         // dusk: the wave sets out
-    public const float CarrierSpeed = 2.2f;       // tiles per second
-    public const float RoadSpeed = 1.5f;          // multiplier on roads
-    public const float ForestSpeed = 0.7f;
+    public const float Tick = 0.1f;
+    public const float DayLength = 240f;
+    public const float NightStart = 160f;
+    public const float CarrierSpeed = 2.2f;
+    public const float CartSpeed = 2.6f;
+    public const int CartCapacity = 4;          // times a carrier's load
     public const float CarrierHp = 20;
-    public const float DangerRadius = 3f;         // a carrier this close to an enemy runs
+    public const float DangerRadius = 3f;
     public const float ShelterClearRadius = 6f;
-    public const float RefillThreshold = 0.6f;    // towers ask for ammo below this
-    public const float CriticalAmmo = 0.25f;      // and urgently below this
-    public const int StartSettlers = 8;
-    public const int HallHousing = 10, HouseHousing = 5;
-    public const float GrowthInterval = 22f;      // a new settler this often while there is food and room
+    public const float RefillThreshold = 0.6f;
+    public const float CriticalAmmo = 0.25f;
+    public const float GrowthInterval = 22f;
     public const int GrowthFood = 4;
     public const float FoodPerSettlerPerMinute = 1f;
-    public const float BuilderRate = 1f;          // build seconds per second of one builder
     public const int MaxBuilders = 2;
-    public const float RepairRate = 25f;          // hp per second
+    public const float RepairRate = 25f;
     public const float LogisticsInterval = 0.5f;
+    public const float BurnTime = 4f;
 }
 
-/// <summary>A building or a construction site on the grid.</summary>
+/// <summary>A building, a construction site, or a building being upgraded.</summary>
 public sealed class Building
 {
     public int Id;
-    public Kind Kind;
     public BuildingDef Def = null!;
-    public int X, Y;                       // top-left tile
+    public int X, Y;
     public bool Built;
-    public float Progress;                 // build seconds done
-    public readonly int[] Delivered = new int[Goods.Count];  // construction materials on site
-    public readonly int[] Stock = new int[Goods.Count];
-    public readonly int[] Incoming = new int[Goods.Count];   // reserved by carriers on the way
-    public readonly int[] Outgoing = new int[Goods.Count];   // promised to carriers on the way
     public float Hp;
+    public int Level;                      // upgrades done
+    public int[] Stock = null!, Incoming = null!, Outgoing = null!;
+    public float[] Frac = null!;           // fractional output carried between batches (modifiers)
     public int Workers;
     public Priority Priority = Priority.Normal;
     public bool Paused;
     public bool Dead;
-    public int Builders;                   // carriers working on it now
+    public int Builders;
+
+    // A work order: construction (not built) or an upgrade (built). Its goods arrive separately.
+    public bool HasOrder;
+    public bool Upgrading;
+    public int[] OrderCost = null!, OrderDelivered = null!, OrderIncoming = null!;
+    public float OrderTime, Progress;
 
     // Production.
+    public int Recipe;                     // the selected recipe of a producer
     public float Cycle;
     public bool HasBatch;
     public string Status = "";
-    public float IdleFor;                  // seconds without work for a missing input
+    public float IdleFor;
 
     // Combat.
-    public float Cooldown;
-    public float CombatTimer;              // > 0 while it has fired recently
-    public float Aim;                      // facing of the weapon, radians
-    public float LastShot = -100;
-    public float DamagedAt = -100;
+    public float Cooldown, CombatTimer, Aim, LastShot = -100, DamagedAt = -100;
+    public int LastAmmo = -1;
+
+    // Trade (a market): sell when the settlement has more than SellAbove, buy below BuyBelow (-1 = off).
+    public int[] SellAbove = null!, BuyBelow = null!;
+    public float TradeTimer;
 
     public int Size => Def.Size;
     public float CX => X + Size / 2f;
     public float CY => Y + Size / 2f;
     public bool InCombat => CombatTimer > 0;
-    public int Ammo => Def.Ammo is { } g ? Stock[(int)g] : 0;
-    public float AmmoFraction => Def.Ammo == null ? 1 : Def.Magazine == 0 ? 0 : Stock[(int)Def.Ammo] / (float)Def.Magazine;
-    public bool Crewed => Kind == Kind.TownHall || Workers >= Def.Workers;
-    public bool Damaged => Built && Hp < Def.Hp - 0.5f;
+    public bool Damaged => Built && Hp < MaxHp - 0.5f;
+    public float MaxHp => Def.Hp + UpgradeSum(u => u.Hp);
+    public UpgradeDef? NextUpgrade => Level < Def.Upgrades.Length ? Def.Upgrades[Level] : null;
+
+    public float UpgradeSum(Func<UpgradeDef, float> f)
+    {
+        float s = 0;
+        for (int k = 0; k < Level && k < Def.Upgrades.Length; k++) s += f(Def.Upgrades[k]);
+        return s;
+    }
+
+    public void Init(int goods)
+    {
+        Stock = new int[goods]; Incoming = new int[goods]; Outgoing = new int[goods]; Frac = new float[goods];
+        OrderCost = new int[goods]; OrderDelivered = new int[goods]; OrderIncoming = new int[goods];
+        SellAbove = new int[goods]; BuyBelow = new int[goods];
+        Array.Fill(SellAbove, -1);
+        Array.Fill(BuyBelow, -1);
+    }
 
     public float DistanceTo(float x, float y)
     {
-        // Distance from a point to the footprint (0 inside).
         float dx = MathF.Max(MathF.Max(X - x, 0), x - (X + Size));
         float dy = MathF.Max(MathF.Max(Y - y, 0), y - (Y + Size));
         return MathF.Sqrt(dx * dx + dy * dy);
     }
 
     public bool Covers(int x, int y) => x >= X && y >= Y && x < X + Size && y < Y + Size;
-
-    /// <summary>Room left for a good, counting what is already on its way.</summary>
-    public int Space(Good g)
-    {
-        int i = (int)g;
-        int cap = Capacity(g);
-        return Math.Max(0, cap - Stock[i] - Incoming[i]);
-    }
-
-    public int Capacity(Good g)
-    {
-        int i = (int)g;
-        if (!Built) return Def.Cost(g);
-        if (Def.StoreCap != null) return Def.StoreCap[i];
-        if (Def.Ammo == g) return Def.Magazine;
-        if (Def.Input == g || Def.Input2 == g) return Def.InputCap;
-        if (Def.Output == g) return Def.OutputCap;
-        return 0;
-    }
-
-    public int Available(Good g) => Stock[(int)g] - Outgoing[(int)g];
+    public int Available(int g) => Stock[g] - Outgoing[g];
 }
 
 public sealed class Job
@@ -107,30 +112,30 @@ public sealed class Job
     public JobKind Kind;
     public Building? Source;
     public Building Dest = null!;
-    public Good Good;
+    public int Good;
     public int Amount;
     public int Priority;
+    public bool ToOrder;                   // delivering to the destination's work order
 }
 
-/// <summary>A settler who is not working in a building: carries goods and builds.</summary>
+/// <summary>A free settler who carries and builds; with IsCart, a cart from a stable that runs on roads.</summary>
 public sealed class Carrier
 {
     public int Id;
-    public float X, Y, PrevX, PrevY;
-    public float Facing;
+    public float X, Y, PrevX, PrevY, Facing;
     public float Hp = Config.CarrierHp;
     public CarrierState State = CarrierState.Idle;
     public Job? Job;
-    public Good Carrying;
+    public int Carrying = -1;
     public int Amount;
     public readonly List<int> Path = new();
     public int PathIndex;
-    public float IdleTime;
-    public float Timer;
-    public Building? Shelter;
-    public Building? Goal;                // where the current walk ends
+    public float IdleTime, Timer;
+    public Building? Shelter, Goal;
     public bool Dead;
-    public float Walk;                    // walk-cycle phase for the view
+    public float Walk;
+    public bool IsCart;
+    public int Stable = -1;                // the stable a cart belongs to
 
     public bool Visible => State != CarrierState.Sheltered;
     public bool Moving => PathIndex < Path.Count;
@@ -139,26 +144,31 @@ public sealed class Carrier
 public sealed class Enemy
 {
     public int Id;
-    public EnemyKind Kind;
     public EnemyDef Def = null!;
-    public float X, Y, PrevX, PrevY;
-    public float Facing;
-    public float Hp;
-    public float AttackCd;
-    public float OffX, OffY;              // a fixed offset so a crowd spreads out
-    public float HitFlash;
-    public float SpawnCd;
-    public bool Dead;
-    public bool Attacking;
-    public float Anim;
-    public float Age;
+    public float X, Y, PrevX, PrevY, Facing;
+    public float Hp, MaxHp;
+    public float AttackCd, HitFlash, SpawnCd, Anim, Age;
+    public float OffX, OffY;
+    public float Burn, BurnTime;           // damage per second while burning
+    public bool Dead, Attacking;
 }
 
-public enum ShotKind { Arrow, Stone, Bolt }
+/// <summary>Something in flight. Shot is the archetype (arrow, arc, bolt, pour) the view draws.</summary>
+public sealed class Projectile
+{
+    public string Shot = "arrow";
+    public int Ammo = -1;                  // the good fired, for the view's colour
+    public float X, Y, Z, PrevX, PrevY, PrevZ;
+    public float FromX, FromY, ToX, ToY, FromZ;
+    public float T, Duration;
+    public int TargetId = -1;
+    public float Damage, Burn, Splash;
+    public bool Pierce, Air;
+    public float Travelled, MaxTravel, DirX, DirY;
+    public HashSet<int>? Hit;
+    public bool Done;
+}
 
-public enum EffectKind { Hit, Splash, EnemyDied, CarrierDied, BuildingLost, Built, Burned, Spawned }
-
-/// <summary>Something the view may want to show once (a puff, a flash). The view drains the list.</summary>
 public struct Effect
 {
     public EffectKind Kind;
@@ -166,19 +176,10 @@ public struct Effect
     public int Size;
 }
 
-/// <summary>Something in flight: an arrow, a catapult stone or a ballista bolt.</summary>
-public sealed class Projectile
+public sealed class Alert
 {
-    public ShotKind Kind;
-    public float X, Y, Z, PrevX, PrevY, PrevZ;
-    public float FromX, FromY, ToX, ToY;
-    public float T, Duration;             // progress for arcs
-    public int TargetId = -1;
-    public float Damage;
-    public float Splash;
-    public bool Pierce;
-    public float Travelled, MaxTravel;
-    public float DirX, DirY;
-    public HashSet<int>? Hit;
-    public bool Done;
+    public string Key = "";
+    public string Text = "";
+    public float X, Y, Time;
+    public Severity Severity;
 }

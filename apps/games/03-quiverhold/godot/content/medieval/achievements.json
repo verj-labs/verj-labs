@@ -1,0 +1,25 @@
+[
+  // when: victory (a won map), end (any finished map). Conditions test the game's stats (see ARCHITECTURE.md).
+  { "id": "first_light", "name": "First Light", "description": "Finish the tutorial.", "when": "victory", "map": "first_light" },
+  { "id": "valley_holds", "name": "The Valley Holds", "description": "Win Ashen Vale.", "when": "victory", "map": "ashen_vale" },
+  { "id": "campaign", "name": "Warden of the Frontier", "description": "Win The Last Pass.", "when": "victory", "map": "last_pass" },
+  { "id": "no_losses", "name": "Not One Lost", "description": "Win a map without losing a settler.", "when": "victory",
+    "all": [ { "stat": "settlersLost", "op": "==", "value": 0 } ] },
+  { "id": "unbroken", "name": "Unbroken", "description": "Win a map without losing a building.", "when": "victory",
+    "all": [ { "stat": "buildingsLost", "op": "==", "value": 0 } ] },
+  { "id": "hard_won", "name": "Hard Won", "description": "Win a map against the Hard horde.", "when": "victory", "difficulty": "hard" },
+  { "id": "heartbreaker", "name": "Heartbreaker", "description": "Kill a Blight Heart.", "when": "end",
+    "all": [ { "stat": "kills.heart", "op": ">=", "value": 1 } ] },
+  { "id": "slayer", "name": "Slayer", "description": "Slay 500 of the Hollowed in one map.", "when": "end",
+    "all": [ { "stat": "kills", "op": ">=", "value": 500 } ] },
+  { "id": "merchant_prince", "name": "Merchant Prince", "description": "Earn 1,000 gold in one map.", "when": "end",
+    "all": [ { "stat": "goldEarned", "op": ">=", "value": 1000 } ] },
+  { "id": "green_thumb", "name": "Green Thumb", "description": "Plant 100 trees in one map.", "when": "end",
+    "all": [ { "stat": "planted", "op": ">=", "value": 100 } ] },
+  { "id": "master_builder", "name": "Master Builder", "description": "Make 10 upgrades in one map.", "when": "end",
+    "all": [ { "stat": "upgrades", "op": ">=", "value": 10 } ] },
+  { "id": "well_stocked", "name": "Well Stocked", "description": "Win with ammunition worth 1,000 gold left.", "when": "victory",
+    "all": [ { "stat": "ammoLeft", "op": ">=", "value": 1000 } ] },
+  { "id": "endless_20", "name": "Twenty Nights", "description": "Survive 20 days on the Endless Plains.", "when": "end", "map": "endless_plains",
+    "all": [ { "stat": "daysSurvived", "op": ">=", "value": 20 } ] }
+]

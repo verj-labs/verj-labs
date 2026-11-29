@@ -1,0 +1,9 @@
+{
+  "base": 5, "perDay": 4, "perDaySq": 1.1, "finalMultiplier": 2.5, "spread": 14, "finalSpread": 30,
+  "filler": "feral", "boss": "hive_core",
+  "mix": [
+    { "enemy": "stalker", "share": 0.18, "firstDay": 2 },
+    { "enemy": "juggernaut", "share": 0.2, "firstDay": 4 },
+    { "enemy": "drone", "share": 0.12, "firstDay": 5 }
+  ]
+}

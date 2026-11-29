@@ -1,0 +1,16 @@
+[
+  // carry: per carrier trip.  value: market price in gold.  tags: material, food, ammo, currency.
+  { "id": "log", "name": "Logs", "carry": 2, "tags": ["material"], "value": 2, "color": "#8c5e33", "model": "log" },
+  { "id": "stone", "name": "Stone", "carry": 2, "tags": ["material"], "value": 3, "color": "#9e9a8f", "model": "stone" },
+  { "id": "ore", "name": "Ore", "carry": 2, "tags": ["material"], "value": 4, "color": "#9e5430", "model": "ore" },
+  { "id": "charcoal", "name": "Charcoal", "carry": 3, "tags": ["material"], "value": 3, "color": "#2c2a2a", "model": "sack" },
+  { "id": "iron", "name": "Iron", "carry": 3, "tags": ["material"], "value": 10, "color": "#6d7380", "model": "bars" },
+  { "id": "food", "name": "Food", "carry": 5, "tags": ["food"], "value": 1.5, "color": "#c7ad4d", "model": "sack" },
+  { "id": "fish", "name": "Fish", "carry": 5, "tags": ["food"], "value": 1.5, "color": "#7fa6b8", "model": "sack", "hud": false },
+  { "id": "pitch", "name": "Pitch", "carry": 4, "tags": ["material", "ammo"], "value": 3, "color": "#3a2a1a", "model": "barrel" },
+  { "id": "arrows", "name": "Arrows", "carry": 20, "tags": ["ammo"], "value": 0.4, "color": "#f2d980", "model": "bundle" },
+  { "id": "fire_arrows", "name": "Fire arrows", "carry": 20, "tags": ["ammo"], "value": 0.8, "color": "#ff8a33", "model": "bundle" },
+  { "id": "shot", "name": "Shot", "carry": 8, "tags": ["ammo"], "value": 2, "color": "#bfbfb8", "model": "balls" },
+  { "id": "bolts", "name": "Bolts", "carry": 6, "tags": ["ammo"], "value": 4, "color": "#8c99b3", "model": "bolts" },
+  { "id": "gold", "name": "Gold", "carry": 50, "tags": ["currency"], "value": 1, "color": "#f2c233", "model": "crate" }
+]

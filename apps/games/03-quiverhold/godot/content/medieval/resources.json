@@ -1,0 +1,10 @@
+[
+  // What can be on a tile. amount: per tile at the start (0 = never used up).
+  // growEvery: seconds per +1 for young tiles (planted by a Forester); harvestMin: harvesters leave younger tiles alone.
+  { "id": "forest", "name": "Forest", "amount": 6, "speed": 0.7, "hordeCost": 1.6, "clearOnBuild": true,
+    "growEvery": 25, "harvestMin": 3, "model": "tree", "ground": "#45612e" },
+  { "id": "rock", "name": "Stone", "amount": 25, "walkable": false, "buildable": false, "model": "rock", "ground": "#807f75" },
+  { "id": "iron", "name": "Iron ore", "amount": 20, "walkable": false, "buildable": false, "model": "ore", "ground": "#6e6360" },
+  { "id": "water", "name": "Water", "amount": 0, "walkable": false, "buildable": false, "model": "water", "ground": "#57472f" },
+  { "id": "fertile", "name": "Fertile soil", "amount": 0, "fertile": true, "model": "none", "ground": "#8c7845" }
+]

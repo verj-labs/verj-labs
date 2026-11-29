@@ -1,21 +1,22 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Quiverhold.Core;
 
 namespace Quiverhold.Game;
 
 /// <summary>
-/// Builds the scene, steps the simulation at a fixed rate, lights day and night, and turns
-/// mouse and keys into commands: placing buildings (drag for walls and roads), selecting,
-/// the supply view and game speed. With --shots=DIR it plays a scripted map and saves pictures.
+/// Builds the scene for one game, steps the simulation at a fixed rate, lights day and
+/// night, and turns mouse and keys into commands: landing, placing buildings (drag for walls
+/// and roads), selecting, the supply view, speed, saving and loading. With no game to start
+/// it shows the main menu over a quiet valley. With --shots=DIR it plays a scripted map and
+/// saves pictures; with --uitest it drives itself and checks the controls.
 /// </summary>
 public partial class Main : Node3D
 {
-    // Settings carried across a scene reload when a new map starts.
-    private static Difficulty _nextDifficulty = Difficulty.Normal;
-    private static int _nextDays = 8;
-    private static bool _skipTitle;
+    // What the next scene load should start (set before reloading the scene).
+    private static Func<Sim>? _next;
 
     public Sim Sim { get; private set; } = null!;
     public CameraRig Rig { get; private set; } = null!;
@@ -23,6 +24,7 @@ public partial class Main : Node3D
     public WorldView World { get; private set; } = null!;
     public BuildingsView BuildingsView { get; private set; } = null!;
     public UnitsView Units { get; private set; } = null!;
+    public bool InMenu { get; private set; }
 
     private Sfx _sfx = null!;
     private DirectionalLight3D _sun = null!;
@@ -31,14 +33,15 @@ public partial class Main : Node3D
     private MeshInstance3D _ghost = null!;
     private MultiMeshInstance3D _lineGhost = null!;
     private ImmediateMesh _rings = null!;
-    private ShaderMaterial _ghostOk = Mats.Ghost(new Color(0.45f, 1f, 0.5f, 0.5f));
-    private ShaderMaterial _ghostBad = Mats.Ghost(new Color(1f, 0.35f, 0.3f, 0.5f));
+    private Label _fps = null!;
+    private readonly ShaderMaterial _ghostOk = Mats.Ghost(new Color(0.45f, 1f, 0.5f, 0.5f));
+    private readonly ShaderMaterial _ghostBad = Mats.Ghost(new Color(1f, 0.35f, 0.3f, 0.5f));
 
     private double _acc;
     private int _speed = 1;
     private static readonly float[] SpeedScale = { 0, 1, 2, 3 };
-    private bool _started, _shotMode, _endShown;
-    private Kind? _tool;
+    private bool _shotMode, _endShown;
+    private BuildingDef? _tool;
     private Building? _selected;
     private Vector2I? _dragStart;
     private Vector2I _hover;
@@ -46,12 +49,64 @@ public partial class Main : Node3D
     private Vector2 _rightDown;
     private int _lastDay = 1;
     private bool _wasNight;
+    private float _menuOrbit;
     public float NightAmount { get; private set; }
+
+    private Content C => Data.C;
 
     public override void _Ready()
     {
-        Sim = new Sim(2026, _nextDifficulty, _nextDays);
+        var args = OS.GetCmdlineUserArgs();
+        if (args.FirstOrDefault(a => a.StartsWith("--pack="))?.Substring("--pack=".Length) is { } pack) Data.UsePackForRun(pack);
+        Data.Apply();
+        DisplayServer.WindowSetTitle(C.Pack.Title);
+        string? shots = args.FirstOrDefault(a => a.StartsWith("--shots="))?.Substring("--shots=".Length);
+        bool uitest = args.Contains("--uitest");
+        _shotMode = shots != null;
+
+        if (_next != null) { Sim = _next(); _next = null; }
+        else if (shots != null && args.FirstOrDefault(a => a.StartsWith("--map="))?.Substring("--map=".Length) is { } map)
+            Sim = new Sim(C, new SimOptions { Map = map, ChooseLanding = true });
+        else if (shots != null) Sim = new Sim(C, new SimOptions { Map = C.Pack.DefaultMap, Fog = false, Difficulty = "easy" });
+        else if (uitest) Sim = new Sim(C, new SimOptions { Map = C.Pack.DefaultMap, Fog = false });
+        else
+        {
+            InMenu = true;
+            Sim = new Sim(C, new SimOptions { Map = C.Pack.DefaultMap, Fog = false });
+        }
         BuildEnvironment();
+        BuildScene();
+        Hud = new Hud();
+        AddChild(Hud);
+        Hud.Camera = Rig.Camera;
+        WireHud();
+        _fps = new Label { Position = new Vector2(10, 870), Visible = Data.Settings.ShowFps };
+        Hud.AddChild(_fps);
+
+        if (shots != null)
+        {
+            if (Sim.Phase == Phase.Landing) SetTool(C.Hall);
+            AddChild(new ShotDirector(this, shots));
+            return;
+        }
+        if (uitest) { AddChild(new UiTest(this)); return; }
+        if (InMenu)
+        {
+            Hud.SetBarVisible(false);
+            Hud.ShowMainMenu();
+            return;
+        }
+        if (Sim.Phase == Phase.Landing)
+        {
+            SetTool(C.Hall);
+            Hud.Banner(Sim.Def.Name, null, 5);
+            Hud.SetHint(C.Text("landing", "Choose where to land."));
+        }
+        else Hud.Banner($"{Sim.Def.Name}: day {Sim.Day}", null, 4);
+    }
+
+    private void BuildScene()
+    {
         World = new WorldView();
         AddChild(World);
         World.Init(Sim);
@@ -63,64 +118,47 @@ public partial class Main : Node3D
         Units.Init(Sim);
         _sfx = new Sfx();
         AddChild(_sfx);
-
         _ghost = new MeshInstance3D { Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         AddChild(_ghost);
-        _lineGhost = new MultiMeshInstance3D
-        {
-            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D },
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-        };
+        _lineGhost = new MultiMeshInstance3D { Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         AddChild(_lineGhost);
         _rings = new ImmediateMesh();
         AddChild(new MeshInstance3D { Mesh = _rings, MaterialOverride = Mats.Line, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-
         Rig = new CameraRig { MapSize = Sim.Map.W };
         AddChild(Rig);
-        Rig.Target = new Vector3(Sim.Hall.CX, 0, Sim.Hall.CY + 2);
-        Rig.Distance = 36;
+        var at = Sim.HallOrNull;
+        Rig.Target = at != null ? new Vector3(at.CX, 0, at.CY + 2) : new Vector3(Sim.Def.HallX + 1.5f, 0, Sim.Def.HallY + 3);
+        Rig.Distance = at != null ? 36 : 60;
+        Rig.EdgePan = Data.Settings.EdgePan && !InMenu;
+        Rig.SpeedScale = Data.Settings.CameraSpeed;
+    }
 
-        Hud = new Hud();
-        AddChild(Hud);
-        Hud.BuildPicked += k => SetTool(k);
+    private void WireHud()
+    {
+        Hud.BuildPicked += d => SetTool(d);
         Hud.SpeedPicked += s => _speed = s;
         Hud.SupplyToggled += ToggleSupply;
         Hud.AlertClicked += a => LookAt(a.X, a.Y);
-        Hud.StartPressed += Start;
-        Hud.RestartPressed += () => { _skipTitle = false; GetTree().ReloadCurrentScene(); };
         Hud.PriorityPicked += (b, p) => Sim.SetPriority(b, p);
         Hud.PauseToggled += b => Sim.TogglePause(b);
         Hud.DemolishPressed += b => { Sim.Demolish(b); Select(null); };
+        Hud.UpgradePressed += b => Sim.Upgrade(b);
+        Hud.RecipePicked += (b, r) => Sim.SetRecipe(b, r);
+        Hud.TradeSet += (b, g, sell, buy) => Sim.SetTrade(b, g, sell, buy);
         Hud.CarrierShareChanged += v => Sim.CarrierShare = v;
-
-        foreach (string arg in OS.GetCmdlineUserArgs())
-        {
-            if (arg == "--uitest")
-            {
-                _started = true;
-                AddChild(new UiTest(this));
-                return;
-            }
-            if (!arg.StartsWith("--shots=")) continue;
-            _shotMode = true;
-            _started = true;
-            AddChild(new ShotDirector(this, arg.Substring("--shots=".Length)));
-        }
-        if (_shotMode) return;
-        if (_skipTitle)
-        {
-            _started = true;
-            Hud.Banner($"Day 1. Tonight the Hollowed come from {Sim.TonightFrom[0].Name}.", null, 6);
-            Hud.SetHint("Start with a Lumber Camp by the forest, a Fletcher, and an Archer Tower facing the north.");
-        }
-        else Hud.ShowTitle();
+        Hud.MenuPressed += () => Hud.ShowPause();
+        Hud.StartRequested += o => Start(() => new Sim(C, o));
+        Hud.LoadRequested += slot => { if (Data.LoadGame(slot) is { } s) Start(() => s); else Hud.Banner("Could not load that save", Palette.Bad, 3); };
+        Hud.SaveRequested += slot => Data.SaveGame(Sim, slot);
+        Hud.MainMenuRequested += () => { _next = null; GetTree().ReloadCurrentScene(); };
+        Hud.QuitRequested += () => GetTree().Quit();
+        Hud.PackChosen += pack => { Data.UsePack(pack); _next = null; GetTree().ReloadCurrentScene(); };
     }
 
-    private void Start(Difficulty d, int days)
+    /// <summary>Start a game: reload the scene so every view is built fresh for it.</summary>
+    public void Start(Func<Sim> make)
     {
-        _nextDifficulty = d;
-        _nextDays = days;
-        _skipTitle = true;
+        _next = make;
         GetTree().ReloadCurrentScene();
     }
 
@@ -142,30 +180,16 @@ public partial class Main : Node3D
             AmbientLightColor = new Color(0.8f, 0.7f, 0.6f),
             AmbientLightEnergy = 0.7f,
             TonemapMode = Godot.Environment.ToneMapper.Filmic,
-            TonemapExposure = 1.0f,
-            SsaoEnabled = true,
-            SsaoRadius = 1.2f,
-            SsaoIntensity = 1.4f,
-            GlowEnabled = true,
-            GlowIntensity = 0.45f,
-            GlowBloom = 0.0f,
-            GlowHdrThreshold = 1.2f,
-            FogEnabled = true,
-            FogLightColor = new Color(0.75f, 0.78f, 0.85f),
-            FogDensity = 0.0022f,
-            FogSkyAffect = 0.15f,
-            AdjustmentEnabled = true,
-            AdjustmentSaturation = 1.1f,
-            AdjustmentContrast = 1.05f,
+            SsaoEnabled = true, SsaoRadius = 1.2f, SsaoIntensity = 1.4f,
+            GlowEnabled = true, GlowIntensity = 0.45f, GlowBloom = 0.0f, GlowHdrThreshold = 1.2f,
+            FogEnabled = true, FogLightColor = new Color(0.75f, 0.78f, 0.85f), FogDensity = 0.0022f, FogSkyAffect = 0.15f,
+            AdjustmentEnabled = true, AdjustmentSaturation = 1.1f, AdjustmentContrast = 1.05f,
         };
         AddChild(new WorldEnvironment { Environment = _env });
         _sun = new DirectionalLight3D
         {
-            LightColor = new Color(1f, 0.92f, 0.78f),
-            LightEnergy = 1.4f,
-            ShadowEnabled = true,
-            DirectionalShadowMaxDistance = 140,
-            RotationDegrees = new Vector3(-50, -35, 0),
+            LightColor = new Color(1f, 0.92f, 0.78f), LightEnergy = 1.4f, ShadowEnabled = Data.Settings.Shadows,
+            DirectionalShadowMaxDistance = 140, RotationDegrees = new Vector3(-50, -35, 0),
         };
         AddChild(_sun);
     }
@@ -174,7 +198,7 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
-        bool running = _started && !Hud.ModalOpen && Sim.Outcome == Outcome.Playing && !_shotMode;
+        bool running = !InMenu && !_shotMode && !Hud.ModalOpen && Sim.Outcome == Outcome.Playing && Sim.Phase == Phase.Playing;
         _acc += running ? delta * SpeedScale[_speed] : 0;
         int steps = 0;
         while (_acc >= Config.Tick && steps < 12)
@@ -185,29 +209,42 @@ public partial class Main : Node3D
         }
         if (steps == 12) _acc = 0;
         float alpha = running && _speed > 0 ? (float)(_acc / Config.Tick) : 1f;
+        if (InMenu) OrbitMenu(delta);
         DrawWorld(alpha, delta);
-        if (_shotMode) return;
+        _fps.Visible = Data.Settings.ShowFps;
+        if (_fps.Visible) _fps.Text = $"{Engine.GetFramesPerSecond()} fps";
+        if (_shotMode || InMenu) return;
         _sfx.Update(Sim, delta, running);
         Announce();
         if (Sim.Outcome != Outcome.Playing && !_endShown)
         {
             _endShown = true;
-            Hud.ShowEnd(Sim);
+            var gained = Data.Profile.Record(Sim);
+            Data.SaveProfile();
+            Hud.ShowEnd(Sim, gained);
         }
+    }
+
+    private void OrbitMenu(double delta)
+    {
+        _menuOrbit += (float)delta * 3;
+        Rig.Yaw = _menuOrbit;
+        Rig.PitchOverride = -38;
+        Rig.Snap();
     }
 
     /// <summary>Update every view from the sim (also used by the screenshot director).</summary>
     public void DrawWorld(float alpha, double delta)
     {
         Light();
-        World.Refresh();
+        World.Refresh(delta: delta);
         BuildingsView.SupplyView = _supply;
         BuildingsView.Night = NightAmount;
         BuildingsView.Sync(alpha, delta);
         Units.SupplyView = _supply;
         Units.Draw(alpha, delta);
         World.Supply = _supply ? 1 : 0;
-        World.ShowTerritory = _tool != null;
+        World.ShowTerritory = _tool != null && !_tool.Hall;
         UpdateGhost();
         DrawRings();
         Hud.Show(Sim, _speed, _supply, delta);
@@ -215,16 +252,18 @@ public partial class Main : Node3D
 
     private void Announce()
     {
+        if (Sim.Phase != Phase.Playing) return;
         if (Sim.Day != _lastDay)
         {
             _lastDay = Sim.Day;
-            if (Sim.Outcome == Outcome.Playing)
-                Hud.Banner(Sim.FinalNight ? $"Day {Sim.Day}. The final siege comes tonight." : $"Dawn of day {Sim.Day}. The Hollowed burn away.", null, 5);
+            Hud.Banner(Sim.FinalNight ? $"Day {Sim.Day}. The final siege comes tonight." : $"Dawn of day {Sim.Day}. {Cap(C.Pack.EnemyName)} burn away.", null, 5);
         }
         if (Sim.IsNight && !_wasNight)
-            Hud.Banner(Sim.FinalNight ? "THE FINAL SIEGE" : "The horn sounds. The Hollowed are coming!", Palette.Bad, 4);
+            Hud.Banner(Sim.FinalNight ? C.Text("final.banner", "THE FINAL SIEGE") : $"The horn sounds. {Cap(C.Pack.EnemyName)} are coming!", Palette.Bad, 4);
         _wasNight = Sim.IsNight;
     }
+
+    private static string Cap(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
 
     /// <summary>Day and night: a warm sun that sets at dusk, a cold moon, torches lit at night.</summary>
     private void Light()
@@ -237,6 +276,7 @@ public partial class Main : Node3D
         _sun.RotationDegrees = new Vector3(Mathf.Lerp(-62, -24, Math.Clamp(day, 0, 1)) * (1 - NightAmount) + -55 * NightAmount, -70 + 120 * Math.Clamp(day, 0, 1), 0);
         _sun.LightColor = new Color(1f, 0.92f, 0.78f).Lerp(new Color(1f, 0.6f, 0.35f), Mathf.SmoothStep(110, 165, t) * (1 - NightAmount)).Lerp(new Color(0.55f, 0.65f, 1f), NightAmount);
         _sun.LightEnergy = Mathf.Lerp(1.3f, 0.42f, NightAmount);
+        _sun.ShadowEnabled = Data.Settings.Shadows;
         _env.AmbientLightEnergy = Mathf.Lerp(0.7f, 0.5f, NightAmount);
         Mats.Water.AlbedoColor = new Color(0.16f, 0.36f, 0.5f, 0.85f).Lerp(new Color(0.03f, 0.06f, 0.12f, 0.9f), NightAmount);
         _env.AmbientLightColor = new Color(0.8f, 0.7f, 0.6f).Lerp(new Color(0.45f, 0.5f, 0.8f), NightAmount);
@@ -251,7 +291,9 @@ public partial class Main : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (_shotMode || !_started) return;
+        if (_shotMode || InMenu) return;
+        if (e is InputEventKey { Pressed: true, Echo: false } key) { Key(key); return; }
+        if (Hud.ModalOpen) return;
         if (e is InputEventMouseMotion mm)
         {
             var t = TileAt(mm.Position);
@@ -270,14 +312,22 @@ public partial class Main : Node3D
             else if (mb.ButtonIndex == MouseButton.Right)
             {
                 if (mb.Pressed) _rightDown = mb.Position;
-                else if (mb.Position.DistanceTo(_rightDown) < 6) { if (_tool != null) Hud.PickTool(null); else Select(null); }
+                else if (mb.Position.DistanceTo(_rightDown) < 6 && Sim.Phase == Phase.Playing) { if (_tool != null) Hud.PickTool(null); else Select(null); }
             }
         }
-        else if (e is InputEventKey { Pressed: true, Echo: false } key) Key(key);
     }
 
     private void Key(InputEventKey key)
     {
+        if (key.Keycode == Godot.Key.Escape)
+        {
+            if (Hud.ModalOpen) { if (Sim.Outcome == Outcome.Playing) Hud.Back(); }
+            else if (_tool != null && Sim.Phase == Phase.Playing) Hud.PickTool(null);
+            else if (_selected != null) Select(null);
+            else Hud.ShowPause();
+            return;
+        }
+        if (Hud.ModalOpen) return;
         switch (key.Keycode)
         {
             case Godot.Key.Space: _speed = _speed == 0 ? 1 : 0; break;
@@ -285,18 +335,27 @@ public partial class Main : Node3D
             case Godot.Key.Key2: _speed = 2; break;
             case Godot.Key.Key3: _speed = 3; break;
             case Godot.Key.Tab: ToggleSupply(); break;
-            case Godot.Key.F1: if (Hud.ModalOpen) Hud.CloseModal(); else Hud.ShowHelp(); break;
-            case Godot.Key.Escape:
-                if (_tool != null) Hud.PickTool(null);
-                else if (_selected != null) Select(null);
-                else if (Hud.ModalOpen && Sim.Outcome == Outcome.Playing) Hud.CloseModal();
-                break;
+            case Godot.Key.F1: Hud.ShowHelp(); break;
+            case Godot.Key.F5: Data.SaveGame(Sim, 1); Hud.Banner("Saved to slot 1", null, 2); break;
+            case Godot.Key.F9: if (Data.LoadGame(1) is { } s) Start(() => s); break;
             case Godot.Key.Delete: if (_selected != null) { Sim.Demolish(_selected); Select(null); } break;
         }
     }
 
     private void LeftDown(Vector2I t)
     {
+        if (Sim.Phase == Phase.Landing)
+        {
+            var o = Origin(C.Hall, t);
+            if (Sim.PlaceHall(o.X, o.Y))
+            {
+                _tool = null;
+                Hud.SetHint(C.Text("start.hint", ""));
+                Hud.Banner($"Day 1. Tonight {C.Pack.EnemyName} come from {Sim.TonightFrom[0].Name}.", null, 6);
+            }
+            else Hud.SetHint(Sim.Explain(Sim.CanPlace(C.Hall, o.X, o.Y)), true);
+            return;
+        }
         if (_tool is not { } k) { Select(Sim.BuildingAt(t.X, t.Y)); return; }
         if (IsLineTool(k)) { _dragStart = t; return; }
         var origin = Origin(k, t);
@@ -310,13 +369,10 @@ public partial class Main : Node3D
     {
         if (_tool is not { } k || _dragStart is not { } start || !IsLineTool(k)) return;
         var end = Snap(start, t);
-        if (Input.IsKeyPressed(Godot.Key.Ctrl) && k == Kind.Road)
+        if (Input.IsKeyPressed(Godot.Key.Ctrl) && k.Road)
             foreach (var (x, y) in Sim.Line(start.X, start.Y, end.X, end.Y)) Sim.RemoveRoad(x, y);
-        else
-        {
-            int placed = Sim.PlaceLine(k, start.X, start.Y, end.X, end.Y);
-            if (placed == 0) Hud.SetHint("Nothing placed: " + Sim.Explain(Sim.CanPlace(k, start.X, start.Y)), true);
-        }
+        else if (Sim.PlaceLine(k, start.X, start.Y, end.X, end.Y) == 0)
+            Hud.SetHint("Nothing placed: " + Sim.Explain(Sim.CanPlace(k, start.X, start.Y)), true);
         _dragStart = null;
     }
 
@@ -330,13 +386,9 @@ public partial class Main : Node3D
         return a + new Vector2I(Math.Sign(d.X) * n, Math.Sign(d.Y) * n);
     }
 
-    private static bool IsLineTool(Kind k) => k is Kind.Palisade or Kind.StoneWall or Kind.Road or Kind.Gate;
+    private static bool IsLineTool(BuildingDef d) => d.Size == 1 && (d.Wall || d.Road);
 
-    private static Vector2I Origin(Kind k, Vector2I hover)
-    {
-        int s = Defs.Of(k).Size;
-        return new Vector2I(hover.X - (s - 1) / 2, hover.Y - (s - 1) / 2);
-    }
+    private static Vector2I Origin(BuildingDef d, Vector2I hover) => new(hover.X - (d.Size - 1) / 2, hover.Y - (d.Size - 1) / 2);
 
     private Vector2I? TileAt(Vector2 screen)
     {
@@ -345,17 +397,18 @@ public partial class Main : Node3D
         return new Vector2I(Mathf.FloorToInt(p.Value.X), Mathf.FloorToInt(p.Value.Z));
     }
 
-    public void SetTool(Kind? k)
+    public void SetTool(BuildingDef? d)
     {
-        _tool = k;
+        if (Sim.Phase == Phase.Landing) d = C.Hall;
+        _tool = d;
         _dragStart = null;
-        if (k != null) Select(null);
-        Hud.SetHint(k == null ? "" : ToolHint(k.Value));
+        if (d != null) Select(null);
+        Hud.SetHint(d == null ? "" : d.Hall ? C.Text("landing", "Choose where to land.") : ToolHint(d));
     }
 
-    private static string ToolHint(Kind k) => IsLineTool(k)
-        ? $"Drag to draw a line of {Defs.Of(k).Name}. Right-click to stop." + (k == Kind.Road ? " Ctrl-drag removes roads." : "")
-        : $"Click to place {("AEIOU".Contains(Defs.Of(k).Name[0]) ? "an" : "a")} {Defs.Of(k).Name}. Hold Shift to place several. Right-click to cancel.";
+    private static string ToolHint(BuildingDef d) => IsLineTool(d)
+        ? $"Drag to draw a line of {d.Name}. Right-click to stop." + (d.Road ? " Ctrl-drag removes." : "")
+        : $"Click to place {("AEIOU".Contains(d.Name[0]) ? "an" : "a")} {d.Name}. Hold Shift to place several. Right-click to cancel.";
 
     public Building? Selected => _selected;
 
@@ -365,9 +418,13 @@ public partial class Main : Node3D
         Hud.Select(b);
     }
 
-    public void ToggleSupply() => _supply = !_supply;
+    public void ToggleSupply()
+    {
+        _supply = !_supply;
+        Sim.UiEvents.Add("supply_view");
+    }
+
     public void SetSupply(bool on) => _supply = on;
-    public void SetHover(Vector2I t) => _hover = t;
 
     public void LookAt(float x, float y)
     {
@@ -381,27 +438,25 @@ public partial class Main : Node3D
     {
         _ghost.Visible = false;
         _lineGhost.Multimesh.InstanceCount = 0;
-        if (_tool is not { } k) return;
+        if (_tool is not { } k || InMenu) return;
         if (IsLineTool(k))
         {
             var start = _dragStart ?? _hover;
             var end = _dragStart != null ? Snap(start, _hover) : _hover;
             var tiles = Sim.Line(start.X, start.Y, end.X, end.Y);
             var mm = _lineGhost.Multimesh;
-            mm.Mesh = k == Kind.Road ? new BoxMesh { Size = new Vector3(0.95f, 0.05f, 0.95f) } : Models.Wall(k, 0);
-            bool allOk = true;
-            foreach (var (x, y) in tiles) if (Sim.CanPlace(k, x, y, checkCost: false) != PlaceError.None) allOk = false;
-            var d = Defs.Of(k);
-            bool afford = Sim.Uncommitted(Good.Log) >= d.Wood * tiles.Count && Sim.Uncommitted(Good.Stone) >= d.Stone * tiles.Count;
+            mm.Mesh = k.Road ? new BoxMesh { Size = new Vector3(0.95f, 0.05f, 0.95f) } : Models.Wall(k, 0);
+            bool allOk = tiles.All(p => Sim.CanPlace(k, p.X, p.Y, checkCost: false) == PlaceError.None);
+            var cost = Sim.CostOf(k);
+            bool afford = Enumerable.Range(0, cost.Length).All(g => cost[g] == 0 || Sim.Uncommitted(g) >= cost[g] * tiles.Count);
             _lineGhost.MaterialOverride = allOk && afford ? _ghostOk : _ghostBad;
             mm.InstanceCount = tiles.Count;
             for (int i = 0; i < tiles.Count; i++)
                 mm.SetInstanceTransform(i, new Transform3D(Basis.Identity, new Vector3(tiles[i].X + 0.5f, 0.02f, tiles[i].Y + 0.5f)));
             if (_dragStart != null)
             {
-                int cost = d.Wood * tiles.Count + d.Stone * tiles.Count;
-                Hud.SetHint($"{tiles.Count} tiles · {(d.Wood > 0 ? $"{d.Wood * tiles.Count} logs" : d.Stone > 0 ? $"{d.Stone * tiles.Count} stone" : "free")}" + (afford ? "" : " · not enough!"), !afford);
-                _ = cost;
+                var total = cost.Select(c => c * tiles.Count).ToArray();
+                Hud.SetHint($"{tiles.Count} tiles · " + string.Join(", ", Enumerable.Range(0, total.Length).Where(g => total[g] > 0).Select(g => $"{total[g]} {C.Goods[g].Name.ToLower()}")) + (afford ? "" : " · not enough!"), !afford);
             }
             return;
         }
@@ -409,13 +464,12 @@ public partial class Main : Node3D
         var err = Sim.CanPlace(k, o.X, o.Y);
         _ghost.Mesh = Models.Building(k);
         _ghost.MaterialOverride = err == PlaceError.None ? _ghostOk : _ghostBad;
-        int s = Defs.Of(k).Size;
-        _ghost.Position = new Vector3(o.X + s / 2f, 0.02f, o.Y + s / 2f);
+        _ghost.Position = new Vector3(o.X + k.Size / 2f, 0.02f, o.Y + k.Size / 2f);
         _ghost.Visible = true;
         if (err != PlaceError.None) Hud.SetHint(Sim.Explain(err), true);
-        else if (Defs.Of(k).Resource != null)
-            Hud.SetHint($"{Sim.ResourceTiles(o.X, o.Y, Defs.Of(k)).Count} tiles of {Defs.Of(k).Resource.ToString()!.ToLower()} in reach. Click to place.");
-        else Hud.SetHint(ToolHint(k));
+        else if (k.Harvester is { } h)
+            Hud.SetHint($"{Sim.ResourceTiles(o.X, o.Y, k.Size, h.Resource, h.Radius, 1).Count} tiles of {C.Resource(h.Resource).Name.ToLower()} in reach. Click to place.");
+        else Hud.SetHint(k.Hall ? C.Text("landing", "Choose where to land.") : ToolHint(k));
     }
 
     private void DrawRings()
@@ -426,24 +480,20 @@ public partial class Main : Node3D
         {
             var b = _selected;
             Square(lines, b.X, b.Y, b.Size, new Color(1f, 0.85f, 0.4f, 0.95f));
-            if (b.Def.IsTower) Circle(lines, b.CX, b.CY, b.Def.Range, new Color(1f, 0.85f, 0.4f, 0.8f));
-            if (b.Def.MinRange > 0) Circle(lines, b.CX, b.CY, b.Def.MinRange, new Color(1f, 0.5f, 0.3f, 0.6f));
-            if (b.Def.Resource != null) Circle(lines, b.CX, b.CY, b.Def.ResourceRadius, new Color(0.6f, 1f, 0.5f, 0.7f));
-            if (b.Def.Territory > 0) Circle(lines, b.CX, b.CY, b.Def.Territory, new Color(0.9f, 0.9f, 1f, 0.5f));
+            Ranges(lines, b.Def, b.CX, b.CY, b.Built && b.Def.Tower != null ? Sim.Range(b) : -1);
         }
         if (_tool is { } k && !IsLineTool(k))
         {
-            var d = Defs.Of(k);
             var o = Origin(k, _hover);
-            float cx = o.X + d.Size / 2f, cy = o.Y + d.Size / 2f;
-            if (d.IsTower) Circle(lines, cx, cy, d.Range, new Color(1f, 0.85f, 0.4f, 0.8f));
-            if (d.Resource != null) Circle(lines, cx, cy, d.ResourceRadius, new Color(0.6f, 1f, 0.5f, 0.8f));
-            if (d.Territory > 0) Circle(lines, cx, cy, d.Territory, new Color(0.9f, 0.9f, 1f, 0.6f));
+            Ranges(lines, k, o.X + k.Size / 2f, o.Y + k.Size / 2f, -1);
+            if (k.Hall)
+                foreach (var n in Sim.Map.Nests)
+                    Circle(lines, n.X + 0.5f, n.Y + 0.5f, Sim.Def.LandingNestDistance, new Color(1f, 0.35f, 0.3f, 0.6f));
         }
         if (_supply)
             foreach (var b in Sim.Buildings)
-                if (b.Built && b.Def.Ammo != null)
-                    Circle(lines, b.CX, b.CY, b.Size * 0.85f, Palette.AmmoColor(b.AmmoFraction));
+                if (b.Built && b.Def.Tower is { Infinite: false })
+                    Circle(lines, b.CX, b.CY, b.Size * 0.85f, Palette.AmmoColor(Sim.AmmoFraction(b)));
         if (lines.Count == 0) return;
         _rings.SurfaceBegin(Mesh.PrimitiveType.Lines);
         foreach (var (a, b, c) in lines)
@@ -454,6 +504,16 @@ public partial class Main : Node3D
             _rings.SurfaceAddVertex(b);
         }
         _rings.SurfaceEnd();
+    }
+
+    private void Ranges(List<(Vector3, Vector3, Color)> lines, BuildingDef d, float cx, float cy, float range)
+    {
+        if (d.Tower != null) Circle(lines, cx, cy, range > 0 ? range : d.Tower.Range, new Color(1f, 0.85f, 0.4f, 0.8f));
+        if (d.Tower is { MinRange: > 0 }) Circle(lines, cx, cy, d.Tower.MinRange, new Color(1f, 0.5f, 0.3f, 0.6f));
+        if (d.Harvester != null) Circle(lines, cx, cy, d.Harvester.Radius, new Color(0.6f, 1f, 0.5f, 0.7f));
+        if (d.Planter != null) Circle(lines, cx, cy, d.Planter.Radius, new Color(0.4f, 0.9f, 0.4f, 0.7f));
+        if (d.Territory > 0 && !d.Hall) Circle(lines, cx, cy, d.Territory, new Color(0.9f, 0.9f, 1f, 0.5f));
+        if (d.Warns) Circle(lines, cx, cy, d.Sight, new Color(0.7f, 0.8f, 1f, 0.5f));
     }
 
     private static void Circle(List<(Vector3, Vector3, Color)> l, float x, float y, float r, Color c)
@@ -473,18 +533,14 @@ public partial class Main : Node3D
         for (int k = 0; k < 4; k++) l.Add((p[k], p[(k + 1) % 4], c));
     }
 
-    // ---------- for the screenshot director ----------
+    // ---------- for the screenshot director and the UI test ----------
 
-    public void StepFor(float seconds)
+    public void SetToolForShot(BuildingDef? d, Vector2I hover, Vector2I? dragStart = null)
     {
-        int ticks = (int)(seconds / Config.Tick);
-        for (int t = 0; t < ticks && Sim.Outcome == Outcome.Playing; t++) Sim.Step();
-    }
-
-    public void SetToolForShot(Kind? k, Vector2I hover, Vector2I? dragStart = null)
-    {
-        SetTool(k);
+        SetTool(d);
         _hover = hover;
         _dragStart = dragStart;
     }
+
+    public int Speed => _speed;
 }

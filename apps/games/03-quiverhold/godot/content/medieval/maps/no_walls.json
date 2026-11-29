@@ -1,0 +1,7 @@
+{
+  "id": "no_walls", "name": "Challenge: No Walls", "kind": "challenge", "order": 11, "locked": true, "terrainFrom": "ashen_vale",
+  "description": "Ashen Vale without palisades, stone walls or gates. Only towers and supply stand between the horde and the hall.",
+  "seed": 2026, "days": 7,
+  "startGoods": { "log": 60, "stone": 30, "food": 60, "arrows": 100, "gold": 50 },
+  "rules": { "disabled": ["palisade", "stone_wall", "gate"] }
+}

@@ -6,23 +6,33 @@ the game uses it instead the next time it starts, with the file's own materials.
 
 - Formats: `.glb` / `.gltf` (recommended), `.tscn`, `.obj`, or a saved mesh (`.tres`, `.res`, `.mesh`).
   A scene contributes its **first mesh**, so merge each model into one mesh.
-- Scale: 1 unit = 1 tile (about 2 m). Stand on y = 0, centred on the footprint
-  (buildings are 2x2 tiles unless noted).
-- Facing: +X is "forward" for weapons, settlers, the Hollowed, carried goods and projectiles
-  (the game turns them about Y). Catapult and ballista weapons aim toward -Z.
+- Scale: 1 unit = 1 tile (about 2 m). Stand on y = 0, centred on the footprint.
+- Facing: +X is "forward" for weapons, settlers, enemies, carried goods and projectiles (the game
+  turns them about Y). Splash and piercing weapons (catapult, ballista) aim toward -Z.
 - Many copies are drawn at once for settlers, enemies, goods, shots, trees and rocks: keep them light.
 
-| Slot | What |
-|---|---|
-| `buildings/town_hall` (3x3), `house`, `lumber_camp`, `quarry`, `mine`, `farm` (3x3), `fletcher`, `stonecutter`, `forge`, `stockpile`, `depot`, `archer_tower`, `catapult`, `ballista`, `outpost` | Buildings (catapult and ballista: the base only) |
-| `buildings/site_1`, `site_2`, `site_3` | Construction site of that size |
-| `weapons/archer`, `weapons/catapult`, `weapons/ballista` | The part of a defence that turns to aim |
-| `walls/palisade`, `walls/stone_wall`, `walls/gate` | One wall tile (1x1) |
-| `units/settler` | A carrier or builder |
-| `goods/log`, `stone`, `ore`, `food`, `arrows`, `shot`, `bolts` | What a carrier has on its back (placed for a settler at the origin) |
-| `enemies/husk`, `runner`, `brute`, `crow`, `wallbreaker`, `heart` | The Hollowed |
-| `shots/arrow`, `shots/stone`, `shots/bolt` | Projectiles |
-| `nature/pine`, `broadleaf`, `stump`, `rock`, `iron`, `nest` | Trees, rocks, ore and the Blight nests |
+## Slots
 
-Colours of the ground, the HUD and the lighting are in `game/Palette.cs`, `game/Hud.cs` and
-`game/Main.cs` (`BuildEnvironment`, `Light`).
+Slots are named after the ids in the content pack (`godot/content/<pack>/*.json`), so a new
+building or enemy gets a slot automatically.
+
+| Slot | What | Placeholder chosen by |
+|---|---|---|
+| `buildings/<building id>` | every building (`buildings/archer_tower`, `buildings/fletcher`, ...) | its `model` archetype |
+| `buildings/site_1`, `site_2`, `site_3` | construction site of that size | — |
+| `weapons/<building id>` | the part of a tower that turns to aim | the tower's `shot`: arrow, arc, bolt, pour |
+| `walls/<building id>` | one wall or gate tile (`walls/palisade`) | `model`: wall, stonewall, gate |
+| `enemies/<enemy id>` | each enemy (`enemies/brute`) | its `model` |
+| `goods/<good id>` | what a carrier has on its back (`goods/arrows`) | the good's `model` |
+| `shots/<archetype>` | projectiles: `arrow`, `arc`, `bolt`, `pour` | — |
+| `units/settler`, `units/cart` | carriers and stable carts | — |
+| `nature/pine`, `broadleaf`, `stump`, `rock`, `iron`, `nest` | trees, rocks, ore and the nests | resource `model`: tree, rock, ore |
+
+Placeholder archetypes for buildings: `hall`, `house`, `camp`, `quarry`, `mine`, `field`,
+`workshop`, `forge`, `kiln`, `stockpile`, `depot`, `tower`, `platform`, `bastion`, `cauldron`,
+`outpost`, `watchtower`, `forester`, `fishery`, `forager`, `tarpit`, `market`, `stable`; anything
+else is a coloured box with a roof. Enemies: `husk`, `runner`, `brute`, `crow`, `wallbreaker`,
+`heart`, `gnawer`, or a coloured blob. Colours come from each entry's `color`.
+
+Colours of the ground come from each resource's `ground`; the HUD and lighting are in
+`game/Hud.cs`, `game/Palette.cs` and `game/Main.cs`.

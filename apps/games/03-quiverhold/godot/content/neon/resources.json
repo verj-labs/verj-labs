@@ -1,0 +1,6 @@
+[
+  { "id": "ruins", "name": "Ruins", "amount": 8, "speed": 0.6, "hordeCost": 1.8, "clearOnBuild": true, "model": "rock", "ground": "#3a3d4a" },
+  { "id": "slab", "name": "Concrete slab", "amount": 0, "walkable": false, "buildable": false, "model": "rock", "ground": "#55575e" },
+  { "id": "canal", "name": "Coolant canal", "amount": 0, "walkable": false, "buildable": false, "model": "water", "ground": "#1c2a33" },
+  { "id": "grow_bed", "name": "Grow bed", "amount": 0, "fertile": true, "model": "none", "ground": "#2f4a2a" }
+]

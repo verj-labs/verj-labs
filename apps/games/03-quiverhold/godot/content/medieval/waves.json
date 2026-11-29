@@ -1,0 +1,15 @@
+{
+  // A night's budget: base + perDay*(day-1) + perDaySq*(day-1)^2, times difficulty and map mods.
+  // Each mix entry spends its share of the budget from its first day; the filler buys the rest.
+  "base": 5, "perDay": 4, "perDaySq": 1.1,
+  "finalMultiplier": 2.5, "spread": 14, "finalSpread": 30,
+  "filler": "husk",
+  "boss": "heart",
+  "mix": [
+    { "enemy": "runner", "share": 0.18, "firstDay": 2 },
+    { "enemy": "gnawer", "share": 0.12, "firstDay": 3 },
+    { "enemy": "brute", "share": 0.2, "firstDay": 4 },
+    { "enemy": "crow", "share": 0.12, "firstDay": 5 },
+    { "enemy": "wallbreaker", "share": 0.12, "firstDay": 6 }
+  ]
+}

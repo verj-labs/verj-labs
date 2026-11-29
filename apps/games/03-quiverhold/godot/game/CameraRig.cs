@@ -16,6 +16,7 @@ public partial class CameraRig : Node3D
     public float? PitchOverride;
     public bool EdgePan = true;
     public float MapSize = 72;
+    public float SpeedScale = 1;
 
     private float _yawShown;
     private bool _dragging;
@@ -116,7 +117,7 @@ public partial class CameraRig : Node3D
         if (turning) _yawShown = Mathf.RadToDeg(Mathf.LerpAngle(Mathf.DegToRad(_yawShown), Mathf.DegToRad(Yaw), Mathf.Min(1, dt * 9)));
         if (move == Vector2.Zero && !turning) return;
         var basis = new Basis(Vector3.Up, Mathf.DegToRad(_yawShown));
-        Target += (basis * new Vector3(move.X, 0, move.Y)) * Distance * 0.9f * dt;
+        Target += (basis * new Vector3(move.X, 0, move.Y)) * Distance * 0.9f * SpeedScale * dt;
         Apply();
     }
 

@@ -1,60 +1,67 @@
 # Quiverhold
 
-A 3D base-building survival strategy game. Build a frontier settlement in Ashen Vale, turn the
-land's trees, stone and iron into arrows, catapult shot and ballista bolts, and have your carriers
-walk them to the towers that keep the horde out. **Your walls are only as strong as your supply
-lines.**
+A 3D base-building survival strategy game. Build a frontier settlement, turn the land's trees,
+stone and iron into ammunition, and have your carriers walk it to the towers that keep the horde
+out. **Your walls are only as strong as your supply lines.**
 
-The design: [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md). Why this genre:
-[`docs/MARKET_RESEARCH.md`](docs/MARKET_RESEARCH.md). Decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md).
+The design: [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md). How the code is built:
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md).
+Why this genre: [`docs/MARKET_RESEARCH.md`](docs/MARKET_RESEARCH.md).
 
-![The settlement on day 6](docs/screenshots/07-day-overview.jpg)
+![The settlement on day 6](docs/screenshots/09-day-overview.jpg)
 
 | | |
 |---|---|
-| ![Carriers on the supply lines](docs/screenshots/03-supply-lines.jpg) | ![The first night](docs/screenshots/04-first-night.jpg) |
-| ![The supply view](docs/screenshots/05-supply-view.jpg) | ![Catapults and the palisade at night](docs/screenshots/06-catapults.jpg) |
-| ![The final siege and the Blight Heart](docs/screenshots/09-final-siege.jpg) | ![The end of the map](docs/screenshots/10-end.jpg) |
+| ![Main menu](docs/screenshots/01-main-menu.jpg) | ![Choosing difficulty and doctrines](docs/screenshots/02-map-setup.jpg) |
+| ![Landing](docs/screenshots/13-landing.jpg) | ![Fog of war and the tutorial objective](docs/screenshots/14-fog-and-objectives.jpg) |
+| ![Carriers on the supply lines](docs/screenshots/04-supply-lines.jpg) | ![The supply view at night](docs/screenshots/06-supply-view.jpg) |
+| ![A market's trade orders](docs/screenshots/07-market.jpg) | ![A tower and its upgrade](docs/screenshots/08-upgrade.jpg) |
+| ![The final siege](docs/screenshots/11-final-siege.jpg) | ![The end screen with unlocks](docs/screenshots/12-end.jpg) |
+| ![The same engine as a cyberpunk theme](docs/screenshots/neon-02-day.jpg) | ![Neon at night](docs/screenshots/neon-03-night.jpg) |
 
-Built in **Godot 4.7 with C#** (.NET 8), like Undermound. The simulation (`godot/core/`) is plain
-C# with no Godot types, so it can be tested outside the engine and moved to Unity later; the 3D
-view is in `godot/game/`.
+Built in **Godot 4.7 with C#** (.NET 8). The rules (`godot/core/`) are plain C# with no engine
+types; the 3D view and interface are in `godot/game/`.
 
-**The art direction is not decided: every model, colour and sound is a placeholder.** Models are
-plain shapes made in code. Any of them can be replaced by dropping a model file (`.glb`, `.obj`,
-...) into `godot/art/` under its slot name; no code changes. See
-[`godot/art/README.md`](godot/art/README.md) for the slots and conventions.
+**Everything game-specific is data.** Goods, recipes, buildings, ammunition, enemies, waves,
+maps, doctrines, achievements and the game's name live in a content pack
+(`godot/content/<theme>/`). The code only has generic systems (producers, harvesters, planters,
+towers that fire an ammo good, storage, a market and a treasury...). A second pack,
+`content/neon`, turns the same engine into a cyberpunk game where scrap becomes bullets, as proof.
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-## Status: 0.1, the first playable map
+**The art direction is not decided: every model, colour and sound is a placeholder.** Any model
+can be replaced by dropping a file into `godot/art/` under its slot name
+([`godot/art/README.md`](godot/art/README.md)); no code changes.
 
-- [x] Ashen Vale: a 72x72 map with forest, stone, iron, fertile fields, ponds and three Blight nests
-- [x] Build radius from the Town Hall and Outposts; construction sites that carriers supply and build
-- [x] 18 buildings: Town Hall, House, Lumber Camp, Quarry, Mine, Farm, Fletcher, Stonecutter,
-      Forge, Stockpile, Depot, Archer Tower, Catapult, Ballista, Outpost, Palisade, Stone Wall,
-      Gate, plus free roads (1.5x carrier speed)
-- [x] Three ammunition chains: logs → arrows, stone → shot, ore + logs → bolts; food for growth
-- [x] Logistics: requests and offers matched to carriers by priority (dry towers first, then
-      sites, workshops, surplus to storage); depots as forward armouries; carriers you can see
-      carrying logs, stone and arrow bundles
-- [x] Settlers as a count: houses and food grow them; towers are crewed first, a slider keeps a
-      share free as carriers and builders
-- [x] Towers with magazines: ammo bars that flash amber when low, flags that drop when dry,
-      alerts when a tower runs out; catapult splash and minimum range; ballista bolts that pierce
-      armour and lines
-- [x] The horde on a flow field: goes around short walls, breaks long ones; Husks, Runners and
-      Crows that hunt carriers, armoured Brutes, Wallbreakers, and the Blight Heart boss
-- [x] Days and nights: a wave from announced nests at dusk, gone at dawn; the Blight spreads and
-      halves harvests; the final siege on the last night; victory, defeat and a score
-- [x] Difficulty (Easy, Normal, Hard) and length (5, 8 or 12 days)
-- [x] Strategy camera, supply view, territory overlay, placement ghosts and range rings,
-      building panel with priority, pause and demolish, clickable alerts
-- [x] Day and night lighting with torches, smoke, dust and hit effects; sound made in code
-- [x] Placeholder art that a drop-in `godot/art/` folder replaces slot by slot
-- [x] 30 core tests, a build-order bot that must win the map, an in-engine input test, and a
-      scripted screenshot run
+## Status: 0.2, systems and content
 
-Next (0.2): save and load, fog of war and watchtowers, tower upgrades, fire arrows and pitch,
-carts and stables, the tutorial day, a second map; art and sound once the direction is set.
+- [x] Data-driven content packs with validation that names the file and entry of every mistake
+- [x] 28 buildings, 13 goods, 7 enemies (medieval pack): wood → arrows; arrows + pitch → fire
+      arrows; stone → shot; ore + charcoal → iron → bolts; grain, fish and foraging for food
+- [x] Foresters plant saplings that grow back into forest; lumber camps leave young trees alone
+- [x] Gold: taxes at dawn, bounties, a market that sells surplus above a stock line and buys
+      below one; gold costs (stables, top upgrades)
+- [x] Stables with carts that carry four loads, on roads only
+- [x] Tower and workshop upgrades, delivered and fitted like construction
+- [x] The Pitch Cauldron (burning area damage), fire arrows that set enemies alight
+- [x] Gnawers that go for your stores and eat them
+- [x] Fog of war; watchtowers that see far and sound a warning
+- [x] Choosing where to land the Town Hall; arrows at the screen edge toward tonight's nests
+- [x] 10 maps: a tutorial with step-by-step objectives, a 5-map campaign (Ashen Vale,
+      Riverbend, Iron Hills, Blackmarsh, The Last Pass), 3 challenge maps (Arrows Only, No Walls,
+      One Depot) and Endless Plains
+- [x] Campaign progress: winning opens maps and unlocks buildings and doctrines; 8 doctrines
+      chosen before a map; 13 achievements; best scores
+- [x] Save and load (3 slots, F5/F9 quick save), settings (volume, camera, edge pan, shadows,
+      fullscreen, theme), pause menu, main menu
+- [x] 47 core tests (every system, every map, save/load continuing identically, 2,000 enemies
+      at about 2 ms per tick), an in-engine input test, and a bot that wins every campaign map
+
+From 0.1: day and night with waves at dusk and the final siege, the Blight, supply view,
+build radius and outposts, walls and gates, catapults and ballistae, crews and carriers.
+
+Next: real art and audio once the direction is set, playtests with people, balance from those
+playtests, and the Steam build.
 
 ## Run it
 
@@ -66,27 +73,31 @@ dotnet build              # compile the C#
 godot --path .            # or open project.godot in the Godot editor and press F5
 ```
 
+When exporting, add `*.json` to the export's "include non-resource files" filter so the content
+packs ship with the game.
+
 | Control | Does |
 |---|---|
 | Build bar (bottom) | Pick a building; click to place. Shift keeps the tool |
 | Drag | Draw walls, gates and roads (Ctrl-drag removes roads) |
-| Left click | Select a building (priority, pause, demolish in its panel) |
-| Right click, Esc | Cancel the tool or the selection |
+| Left click | Select a building: priority, pause, recipe, upgrade, trade orders, demolish |
+| Right click | Cancel the tool or the selection |
 | WASD, arrows, right-drag, screen edges | Move the camera |
 | Mouse wheel | Zoom toward the pointer |
 | Q / E | Turn the camera 45 degrees |
 | Tab | Supply view |
 | Space, 1, 2, 3 | Pause and speed |
+| Esc | Pause menu: save, load, settings, help |
+| F5 / F9 | Quick save / quick load (slot 1) |
 | Delete | Demolish the selected building |
-| F1 | Help |
 
 ## Tests and screenshots
 
 ```bash
-./tools/test.sh                 # 30 core tests incl. the bot playing a full map (no engine needed)
-./tools/test.sh tower           # only tests whose name contains "tower"
-./tools/uitest.sh               # drives the real game with mouse and keys (xvfb on Linux)
-./tools/screenshots.sh out/     # the bot plays a map; saves 10 PNGs (xvfb on Linux)
+./tools/test.sh                 # 47 core tests (no engine needed)
+./tools/test.sh market          # only tests whose name contains "market"
+./tools/uitest.sh               # the real game driven with mouse and keys (xvfb on Linux)
+./tools/screenshots.sh out/     # the bot plays a map and saves PNGs; add --pack=neon or --map=first_light
 ```
 
 Without a GPU, set `VK_ICD_FILENAMES` to a software Vulkan driver (lavapipe).

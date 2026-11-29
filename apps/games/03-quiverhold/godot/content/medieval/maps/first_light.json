@@ -1,0 +1,32 @@
+{
+  "id": "first_light", "name": "First Light", "kind": "tutorial", "order": 0,
+  "description": "The tutorial: a small, quiet valley and three short days. Each step tells you what to do next.",
+  "size": 48, "seed": 7, "days": 3, "hallX": 22, "hallY": 22, "landingNestDistance": 14,
+  "startGoods": { "log": 70, "stone": 30, "food": 60, "arrows": 60, "gold": 40 },
+  "terrain": [
+    { "op": "noise", "resource": "fertile", "scale": 7, "mix": 1, "seed": 3, "threshold": 0.5, "rect": [0, 28, 47, 47] },
+    { "op": "noise", "resource": "forest", "scale": 5, "threshold": 0.3, "rect": [8, 12, 16, 36] },
+    { "op": "noise", "resource": "forest", "scale": 5, "threshold": 0.58, "minDist": 9 },
+    { "op": "blob", "resource": "rock", "x": 32, "y": 22, "r": 2.2, "seed": 11 },
+    { "op": "blob", "resource": "rock", "x": 29, "y": 37, "r": 1.8, "seed": 12 },
+    { "op": "blob", "resource": "water", "x": 36, "y": 40, "r": 2.6, "seed": 16 },
+    { "op": "blob", "resource": "iron", "x": 8, "y": 6, "r": 1.8, "seed": 14 },
+    { "op": "clear", "x": 23.5, "y": 23.5, "r": 5 }
+  ],
+  "nests": [ { "name": "the north", "x": 24, "y": 1, "firstDay": 1 } ],
+  "waves": { "base": 3, "perDay": 2, "perDaySq": 0.5, "finalMultiplier": 1.6, "spread": 10, "finalSpread": 16, "filler": "husk",
+             "mix": [ { "enemy": "runner", "share": 0.15, "firstDay": 2 } ] },
+  "objectives": [
+    { "type": "place_hall", "text": "Choose where to land: place your Town Hall on open ground away from the nest." },
+    { "type": "build", "target": "lumber_camp", "text": "Build a Lumber Camp next to the forest (Gather tab)." },
+    { "type": "build", "target": "fletcher", "text": "Build a Fletcher (Make tab). It turns logs into arrows." },
+    { "type": "build", "target": "archer_tower", "text": "Build an Archer Tower between the Town Hall and the nest to the north (Defend tab)." },
+    { "type": "event", "target": "supply_view", "text": "Press Tab to see the supply view: towers by ammo and every carrier's route." },
+    { "type": "build", "target": "house", "text": "Build a House so more settlers can join you (Homes tab)." },
+    { "type": "survive", "count": 1, "text": "Survive the first night. Keep the tower's arrow bar full." },
+    { "type": "build", "target": "farm", "text": "Build a Farm on the fertile ground to the south to feed a growing town." },
+    { "type": "build", "target": "depot", "text": "Build a Depot near your towers: it keeps ammunition close to the fighting." },
+    { "type": "survive", "count": 3, "text": "Hold out until dawn of the last day." }
+  ],
+  "unlocks": []
+}

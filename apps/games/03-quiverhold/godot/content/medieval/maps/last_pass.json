@@ -1,0 +1,28 @@
+{
+  "id": "last_pass", "name": "The Last Pass", "kind": "campaign", "order": 5, "locked": true,
+  "description": "The final map. A canyon runs north to three nests; the settlement holds the basin at its mouth. Ten days, and the horde is heavier.",
+  "size": 72, "seed": 5150, "days": 10, "hallX": 34, "hallY": 56, "landingNestDistance": 30,
+  "startGoods": { "log": 80, "stone": 40, "food": 80, "arrows": 120, "gold": 80 },
+  "rules": { "mods": { "wave.budget": 1.15 } },
+  "terrain": [
+    { "op": "noise", "resource": "rock", "scale": 4, "threshold": 0.3, "rect": [0, 0, 22, 44] },
+    { "op": "noise", "resource": "rock", "scale": 4, "threshold": 0.3, "rect": [50, 0, 71, 44] },
+    { "op": "noise", "resource": "rock", "scale": 4, "threshold": 0.6, "rect": [23, 0, 49, 40] },
+    { "op": "noise", "resource": "fertile", "scale": 7, "mix": 1, "seed": 3, "threshold": 0.5, "rect": [0, 46, 71, 71] },
+    { "op": "noise", "resource": "forest", "scale": 5, "threshold": 0.4, "rect": [2, 46, 26, 71] },
+    { "op": "noise", "resource": "forest", "scale": 5, "threshold": 0.4, "rect": [46, 46, 70, 71] },
+    { "op": "blob", "resource": "rock", "x": 44, "y": 66, "r": 2.2, "seed": 11 },
+    { "op": "blob", "resource": "iron", "x": 54, "y": 50, "r": 2.2, "seed": 14 },
+    { "op": "blob", "resource": "iron", "x": 16, "y": 50, "r": 2, "seed": 15 },
+    { "op": "blob", "resource": "water", "x": 26, "y": 66, "r": 2.4, "seed": 16 },
+    { "op": "clear", "x": 35.5, "y": 57.5, "r": 6 },
+    { "op": "rect", "resource": "none", "rect": [32, 0, 40, 46], "only": "rock" }
+  ],
+  "nests": [
+    { "name": "the pass", "x": 36, "y": 1, "firstDay": 1 },
+    { "name": "the west ledge", "x": 28, "y": 4, "firstDay": 3 },
+    { "name": "the east ledge", "x": 44, "y": 4, "firstDay": 5 }
+  ],
+  "unlocks": [],
+  "rewards": []
+}

@@ -1,0 +1,61 @@
+{
+  // The theme: names and words. Every other file in this folder is part of the same pack.
+  "id": "medieval",
+  "title": "Quiverhold",
+  "tagline": "Your walls are only as strong as your supply lines.",
+  "intro": "Settle the frontier. Fell trees, make arrows, and have your carriers bring them to the towers. Every dusk the Hollowed come out of the Blight's nests; at dawn they burn away. A tower with no arrows is a wooden post. Survive the final siege on the last night to win.",
+  "enemyName": "the Hollowed",
+  "enemyOne": "Hollowed",
+  "blightName": "the Blight",
+  "defaultMap": "ashen_vale",
+  "maxDoctrines": 2,
+  "maps": [
+    "maps/first_light.json",
+    "maps/ashen_vale.json",
+    "maps/riverbend.json",
+    "maps/iron_hills.json",
+    "maps/blackmarsh.json",
+    "maps/last_pass.json",
+    "maps/arrows_only.json",
+    "maps/no_walls.json",
+    "maps/one_depot.json",
+    "maps/endless_plains.json"
+  ],
+  "categories": [
+    { "id": "gather", "name": "Gather" },
+    { "id": "make", "name": "Make" },
+    { "id": "store", "name": "Store & Trade" },
+    { "id": "defend", "name": "Defend" },
+    { "id": "walls", "name": "Walls & Roads" },
+    { "id": "homes", "name": "Homes" }
+  ],
+  "difficulties": [
+    { "id": "easy", "name": "Easy", "mods": { "wave.budget": 0.7, "enemy.hp": 0.85 } },
+    { "id": "normal", "name": "Normal", "mods": {} },
+    { "id": "hard", "name": "Hard", "mods": { "wave.budget": 1.35, "enemy.hp": 1.15 } }
+  ],
+  "help": [
+    "Lumber Camps fell trees near them; a Forester plants new ones. A Fletcher turns 1 log into 10 arrows.",
+    "Carriers walk goods to where they are needed: towers first, then sites and upgrades, then workshops.",
+    "Towers need a crew of one and fire what you make. Watch their bars; a dry tower drops its flag.",
+    "A Depot holds ammunition near the walls so towers refill fast during a wave.",
+    "Houses and food grow your settlers. Settlers not working are your carriers and builders.",
+    "Outposts extend where you may build; Watchtowers see far and warn of the horde.",
+    "Iron: Mine ore, burn charcoal in a Kiln, smelt iron, and a Blacksmith forges ballista bolts.",
+    "A Tar Pit makes pitch: the Fletcher dips arrows in it, and the Pitch Cauldron pours it on the gate.",
+    "A Market sells your surplus for gold and buys what you lack. Stables send carts along roads.",
+    "Brutes shrug off arrows: use catapults and ballistae. Gnawers go for your stores and eat them.",
+    "Tab shows the supply view: towers by ammo, stores, and every carrier's route."
+  ],
+  "text": {
+    "win": "Dawn breaks over the final siege. The valley is yours.",
+    "lose.hall": "The Town Hall has fallen.",
+    "lose.settlers": "Every settler is dead.",
+    "final.announce": "THE FINAL SIEGE tonight: every nest empties",
+    "final.horn": "The horn! The final siege begins",
+    "alert.hungry": "No food: settlers work at half speed and none are born",
+    "err.territory": "Outside your territory: build an Outpost to reach here",
+    "landing": "Choose where to land: place your Town Hall away from the nests.",
+    "start.hint": "Start with a Lumber Camp by the forest, a Fletcher, and an Archer Tower facing tonight's nest."
+  }
+}

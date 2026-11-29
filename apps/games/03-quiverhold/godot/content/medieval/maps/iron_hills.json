@@ -1,0 +1,25 @@
+{
+  "id": "iron_hills", "name": "Iron Hills", "kind": "campaign", "order": 3, "locked": true,
+  "description": "Rich in iron and stone, poor in wood. Plant forests early or run dry. The hills funnel the horde from three sides.",
+  "size": 72, "seed": 977, "days": 9, "hallX": 34, "hallY": 34,
+  "startGoods": { "log": 70, "stone": 40, "food": 60, "arrows": 80, "gold": 60 },
+  "terrain": [
+    { "op": "noise", "resource": "rock", "scale": 5, "threshold": 0.7, "minDist": 12 },
+    { "op": "noise", "resource": "forest", "scale": 5, "threshold": 0.42, "rect": [24, 24, 30, 46] },
+    { "op": "noise", "resource": "forest", "scale": 6, "threshold": 0.7, "minDist": 9, "only": "none" },
+    { "op": "noise", "resource": "fertile", "scale": 7, "mix": 1, "seed": 3, "threshold": 0.6, "only": "none" },
+    { "op": "blob", "resource": "iron", "x": 44, "y": 30, "r": 2.2, "seed": 14 },
+    { "op": "blob", "resource": "iron", "x": 26, "y": 50, "r": 2.2, "seed": 15 },
+    { "op": "blob", "resource": "iron", "x": 52, "y": 54, "r": 2.6, "seed": 16 },
+    { "op": "blob", "resource": "rock", "x": 42, "y": 42, "r": 2.2, "seed": 17 },
+    { "op": "blob", "resource": "water", "x": 22, "y": 22, "r": 2.4, "seed": 18 },
+    { "op": "clear", "x": 35.5, "y": 35.5, "r": 6 }
+  ],
+  "nests": [
+    { "name": "the north", "x": 36, "y": 1, "firstDay": 1 },
+    { "name": "the west", "x": 1, "y": 36, "firstDay": 2 },
+    { "name": "the south", "x": 36, "y": 70, "firstDay": 4 }
+  ],
+  "unlocks": ["blackmarsh"],
+  "rewards": ["iron_discipline"]
+}

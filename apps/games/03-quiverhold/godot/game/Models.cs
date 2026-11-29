@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using Godot;
 using Quiverhold.Core;
 using P = Quiverhold.Game.Palette;
@@ -66,43 +65,58 @@ public static class Models
         return null;
     }
 
-    public static string Slug(object e) => Regex.Replace(e.ToString()!, "(?<=[a-z])([A-Z])", "_$1").ToLowerInvariant();
-
     private static Vector3 V(float x, float y, float z) => new(x, y, z);
 
     // ---------- buildings ----------
 
-    public static Mesh Building(Kind k) => Cached("buildings/" + Slug(k), () =>
+    public static Color Hex(string c)
+    {
+        try { return Color.FromHtml(c); }
+        catch { return P.Wood; }
+    }
+
+    /// <summary>The placeholder for a building, picked by its "model" archetype and scaled to its size.</summary>
+    public static Mesh Building(BuildingDef d) => Cached("buildings/" + d.Id, () =>
     {
         var m = new MeshKit();
-        switch (k)
+        int nominal = d.Model is "hall" or "field" ? 3 : d.Model is "watchtower" or "cauldron" or "wall" or "stonewall" or "gate" or "road" ? 1 : 2;
+        if (d.Size != nominal) m.With(new Transform3D(Basis.Identity.Scaled(Vector3.One * d.Size / nominal), Vector3.Zero));
+        var accent = Hex(d.Color);
+        switch (d.Model)
         {
-            case Kind.TownHall: TownHall(m); break;
-            case Kind.House: House(m); break;
-            case Kind.LumberCamp: LumberCamp(m); break;
-            case Kind.Quarry: Quarry(m); break;
-            case Kind.Mine: Mine(m); break;
-            case Kind.Farm: Farm(m); break;
-            case Kind.Fletcher: Workshop(m, P.RoofBlue, Kind.Fletcher); break;
-            case Kind.Stonecutter: Workshop(m, P.StoneDark, Kind.Stonecutter); break;
-            case Kind.Forge: Forge(m); break;
-            case Kind.Stockpile: Stockpile(m); break;
-            case Kind.Depot: Depot(m); break;
-            case Kind.ArcherTower: ArcherTower(m); break;
-            case Kind.Catapult: m.Box(V(0, 0, 0), V(1.7f, 0.45f, 1.7f), P.StoneDark).Box(V(0, 0.45f, 0), V(1.5f, 0.08f, 1.5f), P.WoodDark); break;
-            case Kind.Ballista: m.Box(V(0, 0, 0), V(1.6f, 0.9f, 1.6f), P.Stone, taper: 0.9f).Box(V(0, 0.9f, 0), V(1.5f, 0.08f, 1.5f), P.WoodDark); Crenels(m, 0.98f, 0.72f, P.Stone); break;
-            case Kind.Outpost: Outpost(m); break;
-            case Kind.Gate: break;
-            default: m.Box(V(0, 0, 0), V(0.8f, 0.8f, 0.8f), P.Wood); break;
+            case "hall": TownHall(m); break;
+            case "house": House(m); break;
+            case "camp": LumberCamp(m); break;
+            case "quarry": Quarry(m); break;
+            case "mine": Mine(m); break;
+            case "field": Farm(m); break;
+            case "workshop": Workshop(m, accent); break;
+            case "forge": Forge(m); break;
+            case "kiln": Kiln(m); break;
+            case "stockpile": Stockpile(m); break;
+            case "depot": Depot(m); break;
+            case "tower": ArcherTower(m); break;
+            case "platform": m.Box(V(0, 0, 0), V(1.7f, 0.45f, 1.7f), P.StoneDark).Box(V(0, 0.45f, 0), V(1.5f, 0.08f, 1.5f), P.WoodDark); break;
+            case "bastion": m.Box(V(0, 0, 0), V(1.6f, 0.9f, 1.6f), P.Stone, taper: 0.9f).Box(V(0, 0.9f, 0), V(1.5f, 0.08f, 1.5f), P.WoodDark); Crenels(m, 0.98f, 0.72f, P.Stone); break;
+            case "cauldron": m.Cylinder(V(0, 0, 0), 0.42f, 0.5f, P.StoneDark, 8).Cylinder(V(0, 0.5f, 0), 0.36f, 0.08f, P.Stone, 8); break;
+            case "outpost": Outpost(m); break;
+            case "watchtower": Watchtower(m); break;
+            case "forester": Hut(m, accent); for (int k = 0; k < 3; k++) m.Cone(V(0.55f, 0, -0.5f + k * 0.45f), 0.16f, 0.4f, new Color(0.25f, 0.45f, 0.22f), 6); break;
+            case "fishery": Hut(m, accent); m.Beam(V(-0.7f, 0, 0.7f), V(-0.7f, 0.7f, 0.7f), 0.03f, P.WoodDark).Beam(V(0.4f, 0, 0.7f), V(0.4f, 0.7f, 0.7f), 0.03f, P.WoodDark).Panel(V(-0.7f, 0.25f, 0.7f), V(1.1f, 0, 0), V(0, 0.4f, 0), new Color(0.6f, 0.6f, 0.5f)); break;
+            case "forager": Hut(m, accent); for (int k = 0; k < 3; k++) m.Cylinder(V(0.5f, 0, -0.4f + k * 0.4f), 0.14f, 0.18f, P.Thatch, 7); break;
+            case "tarpit": m.Blob(V(0, -0.1f, 0), V(0.7f, 0.2f, 0.6f), new Color(0.12f, 0.09f, 0.07f), 2, 8).Box(V(0.6f, 0, -0.55f), V(0.4f, 0.5f, 0.4f), P.WoodDark); for (int k = 0; k < 2; k++) m.Cylinder(V(-0.6f + k * 0.35f, 0, 0.6f), 0.14f, 0.36f, P.Wood, 8); break;
+            case "market": Market(m, accent); break;
+            case "stable": Stable(m, accent); break;
+            default: m.Box(V(0, 0, 0), V(1.5f, 0.9f, 1.3f), accent).Roof(V(0, 0.9f, 0), 1.7f, 1.5f, 0.55f, accent.Darkened(0.3f)); break;
         }
         return m.Commit();
     });
 
     /// <summary>The part of a defence that turns to aim (built around its pivot).</summary>
-    public static Mesh? Weapon(Kind k) => k switch
+    public static Mesh? Weapon(BuildingDef d) => d.Tower?.Shot switch
     {
-        Kind.ArcherTower => Cached("weapons/archer", () => Settler(new MeshKit(), P.TunicRed, bow: true).Commit()),
-        Kind.Catapult => Cached("weapons/catapult", () =>
+        "arrow" => Cached("weapons/" + d.Id, () => Settler(new MeshKit(), P.TunicRed, bow: true).Commit()),
+        "arc" => Cached("weapons/" + d.Id, () =>
         {
             var m = new MeshKit();
             m.Box(V(0, 0, 0), V(1.0f, 0.18f, 1.2f), P.Wood);
@@ -115,7 +129,7 @@ public static class Models
             for (int f = -1; f <= 1; f += 2) m.Cylinder(V(s * 0.52f, 0.12f, f * 0.42f), 0.14f, 0.06f, P.WoodDark, 7);
             return m.Commit();
         }),
-        Kind.Ballista => Cached("weapons/ballista", () =>
+        "bolt" => Cached("weapons/" + d.Id, () =>
         {
             var m = new MeshKit();
             m.Beam(V(0, 0, 0), V(0, 0.45f, 0), 0.08f, P.WoodDark);
@@ -125,6 +139,17 @@ public static class Models
             m.Beam(V(0, 0.62f, 0.35f), V(0, 0.62f, -0.75f), 0.035f, P.Iron);
             m.Cone(V(0, 0.62f, -0.75f), 0.06f, 0.0f, P.Iron);
             m.Box(V(0, 0.52f, -0.7f), V(0.16f, 0.12f, 0.08f), P.Iron);
+            return m.Commit();
+        }),
+        "pour" => Cached("weapons/" + d.Id, () =>
+        {
+            var m = new MeshKit();
+            for (int s = 0; s < 3; s++)
+            {
+                float a = Mathf.Tau * s / 3;
+                m.Beam(V(Mathf.Cos(a) * 0.35f, 0, Mathf.Sin(a) * 0.35f), V(0, 0.75f, 0), 0.03f, P.Iron);
+            }
+            m.Blob(V(0, 0.45f, 0), V(0.3f, 0.24f, 0.3f), P.Iron, 3, 8).Blob(V(0, 0.62f, 0), V(0.22f, 0.05f, 0.22f), new Color(1f, 0.45f, 0.1f, 0.2f), 2, 8);
             return m.Commit();
         }),
         _ => null,
@@ -216,24 +241,58 @@ public static class Models
         m.Beam(V(-1.4f, 0.22f, 1.38f), V(0.7f, 0.22f, 1.38f), 0.02f, P.Wood);
     }
 
-    private static void Workshop(MeshKit m, Color roof, Kind k)
+    private static void Workshop(MeshKit m, Color roof)
     {
         m.Box(V(0, 0, 0), V(1.7f, 0.08f, 1.7f), P.Dirt);
-        m.Box(V(-0.15f, 0.08f, -0.2f), V(1.2f, 0.75f, 0.95f), k == Kind.Stonecutter ? P.Stone : P.Plaster);
+        m.Box(V(-0.15f, 0.08f, -0.2f), V(1.2f, 0.75f, 0.95f), P.Plaster);
         m.Roof(V(-0.15f, 0.83f, -0.2f), 1.4f, 1.15f, 0.6f, roof);
         m.Box(V(-0.15f, 0.08f, 0.28f), V(0.3f, 0.5f, 0.05f), P.WoodDark);
-        if (k == Kind.Fletcher)
+        for (int b = 0; b < 3; b++) m.Box(V(-0.5f + b * 0.4f, 0.08f, 0.62f), V(0.3f, 0.25f + (b % 2) * 0.1f, 0.28f), b % 2 == 0 ? P.Wood : roof.Lightened(0.2f));
+    }
+
+    private static void Kiln(MeshKit m)
+    {
+        m.Box(V(0, 0, 0), V(1.7f, 0.08f, 1.7f), P.Dirt);
+        m.Blob(V(-0.1f, 0.1f, -0.1f), V(0.65f, 0.7f, 0.65f), P.StoneDark, 4, 8);
+        m.Box(V(-0.1f, 0.1f, 0.5f), V(0.3f, 0.3f, 0.1f), new Color(1f, 0.45f, 0.1f, 0.2f));
+        m.Cylinder(V(0.2f, 0.6f, -0.3f), 0.12f, 0.6f, P.StoneDark, 6);
+        for (int k = 0; k < 3; k++) m.Beam(V(0.45f, 0.1f + k * 0.12f, 0.35f), V(0.8f, 0.1f + k * 0.12f, 0.35f), 0.06f, P.Wood, 5);
+    }
+
+    private static void Hut(MeshKit m, Color roof)
+    {
+        m.Box(V(-0.2f, 0, -0.1f), V(0.9f, 0.6f, 0.8f), P.WoodLight);
+        m.Roof(V(-0.2f, 0.6f, -0.1f), 1.05f, 1.0f, 0.45f, roof);
+    }
+
+    private static void Watchtower(MeshKit m)
+    {
+        foreach (var (x, z) in new[] { (-0.35f, -0.35f), (0.35f, -0.35f), (0.35f, 0.35f), (-0.35f, 0.35f) })
+            m.Beam(V(x, 0, z), V(x * 0.6f, 3.4f, z * 0.6f), 0.05f, P.WoodDark);
+        m.Box(V(0, 3.4f, 0), V(0.7f, 0.08f, 0.7f), P.Wood).Pyramid(V(0, 3.9f, 0), 0.8f, 0.4f, P.Thatch);
+        for (int s = 0; s < 4; s++) m.Beam(V(s % 2 == 0 ? -0.3f : 0.3f, 3.4f, s < 2 ? -0.3f : 0.3f), V(s % 2 == 0 ? -0.3f : 0.3f, 3.9f, s < 2 ? -0.3f : 0.3f), 0.025f, P.WoodDark);
+        m.Box(V(0.15f, 3.48f, 0), V(0.1f, 0.12f, 0.1f), new Color(1f, 0.7f, 0.3f, 0.2f));
+    }
+
+    private static void Market(MeshKit m, Color awning)
+    {
+        m.Box(V(0, 0, 0), V(1.7f, 0.06f, 1.7f), P.Road);
+        for (int k = 0; k < 2; k++)
         {
-            // A rack of arrow bundles out front.
-            m.Beam(V(0.5f, 0, 0.55f), V(0.5f, 0.6f, 0.55f), 0.03f, P.WoodDark).Beam(V(-0.6f, 0, 0.55f), V(-0.6f, 0.6f, 0.55f), 0.03f, P.WoodDark);
-            m.Beam(V(-0.6f, 0.55f, 0.55f), V(0.5f, 0.55f, 0.55f), 0.025f, P.WoodDark);
-            for (int b = 0; b < 4; b++) ArrowBundle(m, V(-0.45f + b * 0.27f, 0.1f, 0.62f), 0.55f);
+            float z = -0.4f + k * 0.8f;
+            m.Box(V(0, 0.06f, z), V(1.3f, 0.35f, 0.35f), P.Wood);
+            m.Beam(V(-0.65f, 0, z - 0.2f), V(-0.65f, 0.9f, z - 0.2f), 0.03f, P.WoodDark).Beam(V(0.65f, 0, z - 0.2f), V(0.65f, 0.9f, z - 0.2f), 0.03f, P.WoodDark);
+            m.Roof(V(0, 0.9f, z), 1.5f, 0.6f, 0.25f, k == 0 ? awning : P.Plaster);
+            for (int c = 0; c < 3; c++) m.Blob(V(-0.4f + c * 0.4f, 0.48f, z), V(0.1f, 0.08f, 0.1f), c == 1 ? P.Crop : P.BannerGold, 2, 6);
         }
-        else
-        {
-            for (int b = 0; b < 7; b++) m.Blob(V(0.45f + (b % 3) * 0.18f, 0.16f + (b / 3) * 0.13f, 0.5f + (b % 2) * 0.12f), V(0.09f, 0.08f, 0.09f), P.Stone.Lightened(0.1f));
-            m.Box(V(-0.55f, 0.08f, 0.55f), V(0.4f, 0.3f, 0.3f), P.StoneDark);
-        }
+    }
+
+    private static void Stable(MeshKit m, Color roof)
+    {
+        m.Box(V(0, 0, -0.3f), V(1.6f, 0.8f, 0.9f), P.Wood);
+        m.Roof(V(0, 0.8f, -0.3f), 1.8f, 1.1f, 0.5f, roof);
+        m.Box(V(0, 0.15f, 0.55f), V(0.7f, 0.18f, 0.4f), P.WoodLight);
+        m.Cylinder(V(-0.35f, 0.15f, 0.55f), 0.15f, 0.04f, P.WoodDark, 8).Cylinder(V(0.35f, 0.15f, 0.55f), 0.15f, 0.04f, P.WoodDark, 8);
     }
 
     private static void Forge(MeshKit m)
@@ -325,11 +384,11 @@ public static class Models
     // ---------- walls ----------
 
     /// <summary>A wall tile joined toward its wall neighbours (bits: 1 north -z, 2 east +x, 4 south +z, 8 west -x).</summary>
-    public static Mesh Wall(Kind k, int mask) => Cached("walls/" + Slug(k), $"wall{k}{mask}", () =>
+    public static Mesh Wall(BuildingDef d, int mask) => Cached("walls/" + d.Id, $"wall{d.Id}{mask}", () =>
     {
         var m = new MeshKit();
         var dirs = new[] { V(0, 0, -1), V(1, 0, 0), V(0, 0, 1), V(-1, 0, 0) };
-        if (k == Kind.Palisade)
+        if (d.Model == "wall")
         {
             Stake(m, V(0, 0, 0), 1.25f, 0);
             for (int d = 0; d < 4; d++)
@@ -340,7 +399,7 @@ public static class Models
                 m.Beam(side + V(0, 0.65f, 0), dirs[d] * 0.5f + side + V(0, 0.65f, 0), 0.035f, P.WoodDark);
             }
         }
-        else if (k == Kind.StoneWall)
+        else if (d.Model == "stonewall")
         {
             m.Box(V(0, 0, 0), V(0.5f, 1.35f, 0.5f), P.Stone);
             m.Box(V(0, 1.35f, 0), V(0.56f, 0.2f, 0.56f), P.Stone.Lightened(0.05f));
@@ -429,6 +488,19 @@ public static class Models
     // ---------- people and the Hollowed ----------
 
     /// <summary>A settler about 0.6 tiles tall, facing +x (the view turns it).</summary>
+    /// <summary>A cart from a stable, facing +x.</summary>
+    public static Mesh Cart() => Cached("units/cart", () =>
+    {
+        var m = new MeshKit();
+        m.Box(V(0, 0.2f, 0), V(0.7f, 0.18f, 0.42f), P.WoodLight);
+        m.Box(V(0, 0.38f, 0.2f), V(0.7f, 0.12f, 0.03f), P.Wood).Box(V(0, 0.38f, -0.2f), V(0.7f, 0.12f, 0.03f), P.Wood);
+        for (int s = -1; s <= 1; s += 2) m.Cylinder(V(-0.1f, 0.15f, s * 0.24f), 0.16f, 0.04f, P.WoodDark, 8);
+        m.Beam(V(0.35f, 0.28f, 0.1f), V(0.75f, 0.28f, 0.1f), 0.02f, P.WoodDark).Beam(V(0.35f, 0.28f, -0.1f), V(0.75f, 0.28f, -0.1f), 0.02f, P.WoodDark);
+        m.Blob(V(0.95f, 0.45f, 0), V(0.28f, 0.2f, 0.13f), new Color(0.45f, 0.32f, 0.22f), 3, 6);
+        m.Blob(V(1.2f, 0.62f, 0), V(0.1f, 0.12f, 0.08f), new Color(0.4f, 0.28f, 0.2f), 3, 5);
+        return m.Commit();
+    });
+
     public static Mesh SettlerMesh() => Cached("units/settler", () => Settler(new MeshKit(), P.Tunic, false).Commit());
 
     private static MeshKit Settler(MeshKit m, Color tunic, bool bow)
@@ -444,54 +516,55 @@ public static class Models
         return m;
     }
 
-    public static Mesh Enemy(EnemyKind k) => Cached("enemies/" + Slug(k), () =>
+    public static Mesh Enemy(EnemyDef d) => Cached("enemies/" + d.Id, () =>
     {
         var m = new MeshKit();
-        switch (k)
+        var c = Hex(d.Color);
+        switch (d.Model)
         {
-            case EnemyKind.Husk:
-                m.Beam(V(-0.05f, 0, -0.08f), V(0, 0.28f, -0.07f), 0.045f, P.Husk.Darkened(0.2f)).Beam(V(0.05f, 0, 0.08f), V(0, 0.28f, 0.07f), 0.045f, P.Husk.Darkened(0.2f));
-                m.Blob(V(0.04f, 0.42f, 0), V(0.14f, 0.18f, 0.16f), P.Husk, 3, 6, seed: 2, jitter: 0.2f);
-                m.Blob(V(0.16f, 0.58f, 0), V(0.09f, 0.08f, 0.08f), P.Husk.Lightened(0.1f), 3, 5);
+            case "husk":
+                m.Beam(V(-0.05f, 0, -0.08f), V(0, 0.28f, -0.07f), 0.045f, c.Darkened(0.2f)).Beam(V(0.05f, 0, 0.08f), V(0, 0.28f, 0.07f), 0.045f, c.Darkened(0.2f));
+                m.Blob(V(0.04f, 0.42f, 0), V(0.14f, 0.18f, 0.16f), c, 3, 6, seed: 2, jitter: 0.2f);
+                m.Blob(V(0.16f, 0.58f, 0), V(0.09f, 0.08f, 0.08f), c.Lightened(0.1f), 3, 5);
                 m.Box(V(0.24f, 0.58f, -0.035f), V(0.02f, 0.03f, 0.03f), P.Eye).Box(V(0.24f, 0.58f, 0.035f), V(0.02f, 0.03f, 0.03f), P.Eye);
-                m.Beam(V(0.08f, 0.5f, -0.14f), V(0.28f, 0.28f, -0.16f), 0.03f, P.Husk).Beam(V(0.08f, 0.5f, 0.14f), V(0.28f, 0.3f, 0.16f), 0.03f, P.Husk);
+                m.Beam(V(0.08f, 0.5f, -0.14f), V(0.28f, 0.28f, -0.16f), 0.03f, c).Beam(V(0.08f, 0.5f, 0.14f), V(0.28f, 0.3f, 0.16f), 0.03f, c);
                 break;
-            case EnemyKind.Runner:
-                m.Beam(V(-0.12f, 0, -0.06f), V(0, 0.3f, -0.05f), 0.035f, P.Runner).Beam(V(0.12f, 0, 0.06f), V(0, 0.3f, 0.05f), 0.035f, P.Runner);
-                m.Blob(V(0.08f, 0.38f, 0), V(0.18f, 0.08f, 0.09f), P.Runner, 3, 5, seed: 3, jitter: 0.2f);
-                m.Blob(V(0.26f, 0.44f, 0), V(0.08f, 0.06f, 0.06f), P.Runner.Lightened(0.1f), 3, 5);
+            case "runner":
+                m.Beam(V(-0.12f, 0, -0.06f), V(0, 0.3f, -0.05f), 0.035f, c).Beam(V(0.12f, 0, 0.06f), V(0, 0.3f, 0.05f), 0.035f, c);
+                m.Blob(V(0.08f, 0.38f, 0), V(0.18f, 0.08f, 0.09f), c, 3, 5, seed: 3, jitter: 0.2f);
+                m.Blob(V(0.26f, 0.44f, 0), V(0.08f, 0.06f, 0.06f), c.Lightened(0.1f), 3, 5);
                 m.Box(V(0.33f, 0.45f, -0.03f), V(0.02f, 0.025f, 0.025f), P.Eye).Box(V(0.33f, 0.45f, 0.03f), V(0.02f, 0.025f, 0.025f), P.Eye);
                 break;
-            case EnemyKind.Brute:
-                m.Beam(V(0, 0, -0.16f), V(0, 0.45f, -0.14f), 0.09f, P.Brute).Beam(V(0, 0, 0.16f), V(0, 0.45f, 0.14f), 0.09f, P.Brute);
-                m.Blob(V(0, 0.75f, 0), V(0.3f, 0.38f, 0.38f), P.Brute, 3, 7, seed: 4, jitter: 0.15f);
+            case "brute":
+                m.Beam(V(0, 0, -0.16f), V(0, 0.45f, -0.14f), 0.09f, c).Beam(V(0, 0, 0.16f), V(0, 0.45f, 0.14f), 0.09f, c);
+                m.Blob(V(0, 0.75f, 0), V(0.3f, 0.38f, 0.38f), c, 3, 7, seed: 4, jitter: 0.15f);
                 m.Box(V(0.05f, 0.65f, 0), V(0.5f, 0.35f, 0.62f), P.Plate, taper: 0.85f);
                 m.Box(V(0.05f, 1.0f, -0.25f), V(0.25f, 0.12f, 0.25f), P.Plate).Box(V(0.05f, 1.0f, 0.25f), V(0.25f, 0.12f, 0.25f), P.Plate);
-                m.Blob(V(0.22f, 1.12f, 0), V(0.13f, 0.12f, 0.13f), P.Brute.Lightened(0.1f), 3, 6);
+                m.Blob(V(0.22f, 1.12f, 0), V(0.13f, 0.12f, 0.13f), c.Lightened(0.1f), 3, 6);
                 m.Box(V(0.34f, 1.13f, -0.05f), V(0.03f, 0.04f, 0.04f), P.Eye).Box(V(0.34f, 1.13f, 0.05f), V(0.03f, 0.04f, 0.04f), P.Eye);
-                m.Beam(V(0.05f, 0.95f, -0.38f), V(0.3f, 0.45f, -0.42f), 0.07f, P.Brute).Beam(V(0.05f, 0.95f, 0.38f), V(0.3f, 0.45f, 0.42f), 0.07f, P.Brute);
+                m.Beam(V(0.05f, 0.95f, -0.38f), V(0.3f, 0.45f, -0.42f), 0.07f, c).Beam(V(0.05f, 0.95f, 0.38f), V(0.3f, 0.45f, 0.42f), 0.07f, c);
                 break;
-            case EnemyKind.Crow:
-                m.Blob(V(0, 0, 0), V(0.14f, 0.06f, 0.06f), P.Crow, 3, 5);
-                m.Blob(V(0.13f, 0.03f, 0), V(0.05f, 0.045f, 0.045f), P.Crow, 2, 5);
-                m.Cone(V(0.17f, 0.03f, 0), 0.02f, 0.0f, P.Crow);
+            case "crow":
+                m.Blob(V(0, 0, 0), V(0.14f, 0.06f, 0.06f), c, 3, 5);
+                m.Blob(V(0.13f, 0.03f, 0), V(0.05f, 0.045f, 0.045f), c, 2, 5);
+                m.Cone(V(0.17f, 0.03f, 0), 0.02f, 0.0f, c);
                 m.Box(V(0.19f, 0.04f, 0), V(0.06f, 0.02f, 0.02f), new Color(0.85f, 0.7f, 0.3f));
-                m.Panel(V(-0.06f, 0.02f, 0.03f), V(0.14f, 0, 0), V(-0.05f, 0.03f, 0.26f), P.Crow.Lightened(0.08f));
-                m.Panel(V(-0.06f, 0.02f, -0.03f), V(0.14f, 0, 0), V(-0.05f, 0.03f, -0.26f), P.Crow.Lightened(0.08f));
+                m.Panel(V(-0.06f, 0.02f, 0.03f), V(0.14f, 0, 0), V(-0.05f, 0.03f, 0.26f), c.Lightened(0.08f));
+                m.Panel(V(-0.06f, 0.02f, -0.03f), V(0.14f, 0, 0), V(-0.05f, 0.03f, -0.26f), c.Lightened(0.08f));
                 m.Box(V(0.15f, 0.05f, -0.02f), V(0.015f, 0.015f, 0.015f), P.Eye).Box(V(0.15f, 0.05f, 0.02f), V(0.015f, 0.015f, 0.015f), P.Eye);
                 break;
-            case EnemyKind.Wallbreaker:
-                m.Beam(V(0, 0, -0.2f), V(0, 0.5f, -0.18f), 0.11f, P.Brute).Beam(V(0, 0, 0.2f), V(0, 0.5f, 0.18f), 0.11f, P.Brute);
-                m.Blob(V(-0.05f, 0.9f, 0), V(0.42f, 0.45f, 0.45f), P.Heart.Lightened(0.1f), 3, 7, seed: 5, jitter: 0.2f);
-                m.Blob(V(0.3f, 1.2f, 0), V(0.16f, 0.14f, 0.16f), P.Heart.Lightened(0.15f), 3, 6);
+            case "wallbreaker":
+                m.Beam(V(0, 0, -0.2f), V(0, 0.5f, -0.18f), 0.11f, c).Beam(V(0, 0, 0.2f), V(0, 0.5f, 0.18f), 0.11f, c);
+                m.Blob(V(-0.05f, 0.9f, 0), V(0.42f, 0.45f, 0.45f), c.Lightened(0.1f), 3, 7, seed: 5, jitter: 0.2f);
+                m.Blob(V(0.3f, 1.2f, 0), V(0.16f, 0.14f, 0.16f), c.Lightened(0.15f), 3, 6);
                 m.Box(V(0.44f, 1.22f, -0.06f), V(0.03f, 0.04f, 0.05f), P.Eye).Box(V(0.44f, 1.22f, 0.06f), V(0.03f, 0.04f, 0.05f), P.Eye);
                 // A log ram carried in both arms.
                 m.Beam(V(-0.35f, 0.8f, 0), V(0.85f, 0.75f, 0), 0.12f, P.WoodDark, 6);
                 m.Box(V(0.82f, 0.63f, 0), V(0.12f, 0.24f, 0.28f), P.Iron);
                 break;
-            case EnemyKind.Heart:
-                m.Blob(V(0, 1.2f, 0), V(1.1f, 1.1f, 1.05f), P.Heart, 5, 9, seed: 6, jitter: 0.18f);
-                m.Blob(V(0.2f, 1.5f, 0.1f), V(0.6f, 0.5f, 0.6f), P.Heart.Lightened(0.12f), 3, 7, seed: 8, jitter: 0.2f);
+            case "heart":
+                m.Blob(V(0, 1.2f, 0), V(1.1f, 1.1f, 1.05f), c, 5, 9, seed: 6, jitter: 0.18f);
+                m.Blob(V(0.2f, 1.5f, 0.1f), V(0.6f, 0.5f, 0.6f), c.Lightened(0.12f), 3, 7, seed: 8, jitter: 0.2f);
                 for (int s = 0; s < 9; s++)
                 {
                     float a = Mathf.Tau * s / 9;
@@ -501,9 +574,20 @@ public static class Models
                 for (int l = 0; l < 6; l++)
                 {
                     float a = Mathf.Tau * l / 6 + 0.3f;
-                    m.Beam(V(Mathf.Cos(a) * 0.6f, 0.6f, Mathf.Sin(a) * 0.6f), V(Mathf.Cos(a) * 1.3f, 0, Mathf.Sin(a) * 1.3f), 0.1f, P.Heart.Darkened(0.3f), 5);
+                    m.Beam(V(Mathf.Cos(a) * 0.6f, 0.6f, Mathf.Sin(a) * 0.6f), V(Mathf.Cos(a) * 1.3f, 0, Mathf.Sin(a) * 1.3f), 0.1f, c.Darkened(0.3f), 5);
                 }
                 m.Blob(V(0.95f, 1.35f, 0), V(0.22f, 0.22f, 0.22f), P.Eye, 3, 6);
+                break;
+            case "gnawer":
+                m.Blob(V(0, 0.18f, 0), V(0.3f, 0.14f, 0.16f), c, 3, 6, seed: 9, jitter: 0.2f);
+                m.Blob(V(0.3f, 0.2f, 0), V(0.1f, 0.08f, 0.08f), c.Lightened(0.1f), 3, 5);
+                m.Beam(V(-0.28f, 0.15f, 0), V(-0.7f, 0.05f, 0.1f), 0.02f, c.Darkened(0.2f));
+                for (int l = 0; l < 4; l++) m.Beam(V(-0.15f + (l / 2) * 0.3f, 0.1f, (l % 2 == 0 ? -1 : 1) * 0.1f), V(-0.15f + (l / 2) * 0.3f, 0, (l % 2 == 0 ? -1 : 1) * 0.16f), 0.025f, c.Darkened(0.3f));
+                m.Box(V(0.38f, 0.23f, -0.04f), V(0.02f, 0.02f, 0.02f), P.Eye).Box(V(0.38f, 0.23f, 0.04f), V(0.02f, 0.02f, 0.02f), P.Eye);
+                break;
+            default:
+                m.Blob(V(0, 0.4f + d.Radius, 0), V(d.Radius, d.Radius * 1.2f, d.Radius), c, 3, 7);
+                m.Box(V(d.Radius * 0.9f, 0.5f + d.Radius, -0.05f), V(0.03f, 0.04f, 0.04f), P.Eye).Box(V(d.Radius * 0.9f, 0.5f + d.Radius, 0.05f), V(0.03f, 0.04f, 0.04f), P.Eye);
                 break;
         }
         return m.Commit();
@@ -512,38 +596,47 @@ public static class Models
     // ---------- goods and projectiles ----------
 
     /// <summary>What a carrier has on its back, placed for a settler facing +x.</summary>
-    public static Mesh Carried(Good g) => Cached("goods/" + Slug(g), () =>
+    public static Mesh Carried(GoodDef g) => Cached("goods/" + g.Id, () =>
     {
         var m = new MeshKit();
-        switch (g)
+        var c = Hex(g.Color);
+        switch (g.Model)
         {
-            case Good.Log: m.Beam(V(-0.05f, 0.47f, -0.25f), V(0.05f, 0.5f, 0.25f), 0.07f, P.Wood, 6); break;
-            case Good.Stone: m.Blob(V(-0.13f, 0.42f, 0), V(0.11f, 0.1f, 0.11f), P.Stone, 3, 5, seed: 1, jitter: 0.3f); break;
-            case Good.Ore: m.Blob(V(-0.13f, 0.42f, 0), V(0.1f, 0.09f, 0.1f), P.Rust, 3, 5, seed: 2, jitter: 0.3f); break;
-            case Good.Food: m.Blob(V(-0.13f, 0.4f, 0), V(0.1f, 0.13f, 0.1f), P.Crop, 3, 6); break;
-            case Good.Arrows: ArrowBundle(m, V(-0.15f, 0.22f, 0), 0.5f); break;
-            case Good.Shot:
+            case "log": m.Beam(V(-0.05f, 0.47f, -0.25f), V(0.05f, 0.5f, 0.25f), 0.07f, c, 6); break;
+            case "stone": m.Blob(V(-0.13f, 0.42f, 0), V(0.11f, 0.1f, 0.11f), c, 3, 5, seed: 1, jitter: 0.3f); break;
+            case "ore": m.Blob(V(-0.13f, 0.42f, 0), V(0.1f, 0.09f, 0.1f), c, 3, 5, seed: 2, jitter: 0.3f); break;
+            case "sack": m.Blob(V(-0.13f, 0.4f, 0), V(0.1f, 0.13f, 0.1f), c, 3, 6); break;
+            case "bundle":
+                m.Beam(V(-0.15f, 0.22f, 0), V(-0.15f, 0.72f, 0), 0.06f, P.WoodLight, 6);
+                m.Cone(V(-0.15f, 0.72f, 0), 0.08f, 0.1f, c, 5);
+                m.Box(V(-0.15f, 0.44f, 0), V(0.14f, 0.05f, 0.14f), c);
+                break;
+            case "balls":
                 m.Box(V(-0.15f, 0.28f, 0), V(0.16f, 0.12f, 0.18f), P.WoodDark);
-                for (int k = 0; k < 3; k++) m.Blob(V(-0.15f, 0.43f, -0.05f + k * 0.05f), V(0.04f, 0.04f, 0.04f), P.Stone);
+                for (int k = 0; k < 3; k++) m.Blob(V(-0.15f, 0.43f, -0.05f + k * 0.05f), V(0.04f, 0.04f, 0.04f), c);
                 break;
-            default:
-                for (int k = 0; k < 3; k++) m.Beam(V(-0.15f + k * 0.02f, 0.2f, -0.03f + k * 0.03f), V(-0.12f + k * 0.02f, 0.7f, -0.03f + k * 0.03f), 0.022f, P.Iron, 4);
+            case "bolts":
+                for (int k = 0; k < 3; k++) m.Beam(V(-0.15f + k * 0.02f, 0.2f, -0.03f + k * 0.03f), V(-0.12f + k * 0.02f, 0.7f, -0.03f + k * 0.03f), 0.022f, c, 4);
                 break;
+            case "bars": for (int k = 0; k < 2; k++) m.Box(V(-0.14f, 0.3f + k * 0.07f, 0), V(0.1f, 0.06f, 0.22f), c); break;
+            case "barrel": m.Cylinder(V(-0.15f, 0.25f, 0), 0.11f, 0.26f, c.Lightened(0.15f), 8); break;
+            default: m.Box(V(-0.15f, 0.25f, 0), V(0.2f, 0.18f, 0.22f), c); break;
         }
         return m.Commit();
     });
 
     /// <summary>Projectiles point along +x.</summary>
-    public static Mesh Shot(ShotKind k) => Cached("shots/" + Slug(k), () =>
+    public static Mesh Shot(string shot) => Cached("shots/" + shot, () =>
     {
         var m = new MeshKit();
-        switch (k)
+        switch (shot)
         {
-            case ShotKind.Arrow:
+            case "arrow":
                 m.Beam(V(-0.32f, 0, 0), V(0.32f, 0, 0), 0.02f, P.WoodLight, 4);
                 m.Box(V(-0.3f, -0.03f, 0), V(0.1f, 0.06f, 0.01f), new Color(0.95f, 0.95f, 0.95f));
                 break;
-            case ShotKind.Stone: m.Blob(V(0, -0.15f, 0), V(0.16f, 0.15f, 0.16f), P.Stone.Lightened(0.1f), 3, 6, seed: 3, jitter: 0.2f); break;
+            case "arc": m.Blob(V(0, -0.15f, 0), V(0.16f, 0.15f, 0.16f), P.Stone.Lightened(0.1f), 3, 6, seed: 3, jitter: 0.2f); break;
+            case "pour": m.Blob(V(0, 0, 0), V(0.2f, 0.15f, 0.2f), new Color(0.15f, 0.1f, 0.05f), 3, 6); break;
             default:
                 m.Beam(V(-0.5f, 0, 0), V(0.5f, 0, 0), 0.04f, P.WoodDark, 5);
                 m.Cone(V(0.5f, 0, 0), 0.07f, 0.0f, P.Iron);

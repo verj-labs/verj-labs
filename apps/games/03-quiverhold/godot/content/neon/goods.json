@@ -1,0 +1,8 @@
+[
+  { "id": "scrap", "name": "Scrap", "carry": 3, "tags": ["material"], "value": 2, "color": "#8a8f99", "model": "crate" },
+  { "id": "alloy", "name": "Alloy", "carry": 2, "tags": ["material"], "value": 8, "color": "#4fd1ff", "model": "bars" },
+  { "id": "rations", "name": "Rations", "carry": 6, "tags": ["food"], "value": 1.5, "color": "#9bd36a", "model": "sack" },
+  { "id": "bullets", "name": "Bullets", "carry": 40, "tags": ["ammo"], "value": 0.2, "color": "#ffd23f", "model": "crate" },
+  { "id": "slugs", "name": "Rail slugs", "carry": 6, "tags": ["ammo"], "value": 4, "color": "#ff3fa4", "model": "bars" },
+  { "id": "credits", "name": "Credits", "carry": 50, "tags": ["currency"], "value": 1, "color": "#00ffc8" }
+]

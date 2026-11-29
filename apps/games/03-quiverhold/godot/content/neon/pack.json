@@ -1,0 +1,31 @@
+{
+  // A second theme on the same engine, to prove the systems are generic: a cyberpunk sprawl
+  // where scrap becomes bullets and alloy becomes rail slugs. Only data, no code.
+  "id": "neon",
+  "title": "Neon Bastion",
+  "tagline": "Your turrets are only as loaded as your supply drones.",
+  "intro": "Hold a block of the sprawl. Salvage scrap from the ruins, press it into bullets, and keep the turrets fed when the swarm comes out of the hive vents at night.",
+  "enemyName": "the Swarm",
+  "enemyOne": "Swarm units",
+  "blightName": "the Rot",
+  "defaultMap": "neon_sprawl",
+  "maps": [ "maps/neon_sprawl.json" ],
+  "categories": [
+    { "id": "salvage", "name": "Salvage" },
+    { "id": "fabricate", "name": "Fabricate" },
+    { "id": "logistics", "name": "Logistics" },
+    { "id": "defense", "name": "Defense" },
+    { "id": "barriers", "name": "Barriers" },
+    { "id": "habitat", "name": "Habitat" }
+  ],
+  "difficulties": [
+    { "id": "easy", "name": "Low threat", "mods": { "wave.budget": 0.7 } },
+    { "id": "normal", "name": "Standard", "mods": {} },
+    { "id": "hard", "name": "Overrun", "mods": { "wave.budget": 1.35, "enemy.hp": 1.15 } }
+  ],
+  "help": [ "Salvage Yards pull scrap from the ruins; an Ammo Press turns it into bullets for the turrets." ],
+  "text": {
+    "win": "The vents go quiet at sunrise. The block is yours.",
+    "lose.hall": "The Command Spire is down."
+  }
+}

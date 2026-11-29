@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using Quiverhold.Core;
 
@@ -17,7 +18,7 @@ public partial class Sfx : Node
     private AudioStreamPlayer[] _bow = null!, _thud = null!, _thunk = null!, _hammer = null!;
     private AudioStreamPlayer _horn = null!, _dawn = null!, _ping = null!, _click = null!, _crash = null!, _win = null!, _lose = null!;
     private int _bowI, _thudI, _thunkI, _hammerI;
-    private int _arrows, _stones, _bolts, _dry, _waves, _dawns, _alerts, _lost;
+    private int _arrows, _stones, _bolts, _pours, _dry, _waves, _dawns, _alerts, _lost;
     private float _hammerCd, _bowCd;
     private Outcome _outcome = Outcome.Playing;
 
@@ -42,18 +43,22 @@ public partial class Sfx : Node
     {
         float dt = (float)delta;
         float night = sim.IsNight ? 1 : 0;
-        Fade(_day, sim.IsNight ? -60 : -18, dt);
-        Fade(_night, sim.IsNight ? -20 : -60, dt);
+        float music = Mathf.LinearToDb(Mathf.Max(0.001f, Data.Settings.Music));
+        Fade(_day, sim.IsNight ? -60 : -18 + music, dt);
+        Fade(_night, sim.IsNight ? -20 + music : -60, dt);
+        float fx = Mathf.LinearToDb(Mathf.Max(0.001f, Data.Settings.Effects));
+        foreach (var p in _effects) p.VolumeDb = p.GetMeta("db").AsSingle() + fx;
         _hammerCd -= dt;
         _bowCd -= dt;
         if (!active) { Sync(sim); return; }
-        if (sim.ArrowsFired + sim.HallShots > _arrows && _bowCd <= 0) { Play(_bow, ref _bowI, 0.85f, 1.2f); _bowCd = 0.07f; }
-        if (sim.StonesFired > _stones) Play(_thud, ref _thudI, 0.8f, 1.1f);
-        if (sim.BoltsFired > _bolts) Play(_thunk, ref _thunkI, 0.9f, 1.1f);
+        if (Shots(sim, "arrow") > _arrows && _bowCd <= 0) { Play(_bow, ref _bowI, 0.85f, 1.2f); _bowCd = 0.07f; }
+        if (Shots(sim, "arc") > _stones) Play(_thud, ref _thudI, 0.8f, 1.1f);
+        if (Shots(sim, "pour") > _pours) Play(_thud, ref _thudI, 0.5f, 0.6f);
+        if (Shots(sim, "bolt") > _bolts) Play(_thunk, ref _thunkI, 0.9f, 1.1f);
         if (sim.DryShots > _dry && !_click.Playing) _click.Play();
         if (sim.WavesStarted > _waves) _horn.Play();
         if (sim.DawnsSeen > _dawns) _dawn.Play();
-        if (sim.Score.BuildingsLost > _lost) _crash.Play();
+        if (sim.StatOf("buildingsLost") > _lost) _crash.Play();
         if (sim.Alerts.Count > 0 && sim.Alerts[^1].Severity == Severity.Danger && sim.Alerts.Count != _alerts && !_ping.Playing) _ping.Play();
         bool building = false;
         foreach (var c in sim.Carriers)
@@ -70,14 +75,15 @@ public partial class Sfx : Node
 
     private void Sync(Sim sim)
     {
-        _arrows = sim.ArrowsFired + sim.HallShots;
-        _stones = sim.StonesFired;
-        _bolts = sim.BoltsFired;
+        _arrows = Shots(sim, "arrow");
+        _stones = Shots(sim, "arc");
+        _bolts = Shots(sim, "bolt");
+        _pours = Shots(sim, "pour");
         _dry = sim.DryShots;
         _waves = sim.WavesStarted;
         _dawns = sim.DawnsSeen;
         _alerts = sim.Alerts.Count;
-        _lost = sim.Score.BuildingsLost;
+        _lost = (int)sim.StatOf("buildingsLost");
         _outcome = sim.Outcome;
     }
 
@@ -90,10 +96,16 @@ public partial class Sfx : Node
 
     private static void Fade(AudioStreamPlayer p, float target, float dt) => p.VolumeDb = Mathf.MoveToward(p.VolumeDb, target, dt * 15);
 
+    private static int Shots(Sim sim, string shot) => sim.ShotsFired.GetValueOrDefault(shot);
+
+    private readonly System.Collections.Generic.List<AudioStreamPlayer> _effects = new();
+
     private AudioStreamPlayer Player(AudioStream s, float db)
     {
         var p = new AudioStreamPlayer { Stream = s, VolumeDb = db };
+        p.SetMeta("db", db);
         AddChild(p);
+        if (s is not AudioStreamWav { LoopMode: AudioStreamWav.LoopModeEnum.Forward }) _effects.Add(p);
         return p;
     }
 

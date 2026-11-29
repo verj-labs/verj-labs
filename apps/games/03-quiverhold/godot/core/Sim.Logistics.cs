@@ -5,37 +5,35 @@ using System.Linq;
 namespace Quiverhold.Core;
 
 /// <summary>
-/// Goods do not teleport. Buildings post requests (a tower wants arrows), others offer goods
-/// (a fletcher has arrows), and free carriers are matched to them by priority, then distance:
-/// 1 towers in combat or nearly dry, 2 towers below their refill line, 3 construction,
-/// 4 production inputs, 5 moving surplus to storage.
+/// Goods do not teleport. Buildings post requests, others offer goods, and free carriers (or
+/// carts, on roads) are matched to them by priority, then distance:
+/// 1 towers in combat or nearly dry, 2 towers below their refill line, 3 construction and
+/// upgrades, 4 workshop inputs, 5 surplus to storage, the armoury and the market.
 /// </summary>
 public sealed partial class Sim
 {
     private struct Request
     {
         public Building Dest;
-        public Good Good;
-        public int Need;
-        public int Priority;
+        public int Good, Need, Priority;
         public SourceRule Rule;
+        public bool ToOrder;
     }
 
-    private enum SourceRule { Any, ProducersOnly, NoDepots, StorageOnly }
+    private enum SourceRule { Any, NoFront, StorageOnly }
 
     private readonly List<Request> _requests = new();
     private readonly List<Carrier> _idle = new();
-
-    /// <summary>Jobs handed out so far, by priority (for tests and the HUD).</summary>
     public readonly int[] JobsByPriority = new int[6];
+    public int[] Delivered = Array.Empty<int>();
 
     private void MatchJobs()
     {
+        if (Delivered.Length != GoodCount) Delivered = new int[GoodCount];
         _idle.Clear();
         foreach (var c in Carriers)
             if (!c.Dead && c.State == CarrierState.Idle) _idle.Add(c);
         if (_idle.Count == 0) return;
-
         CollectRequests();
         _requests.Sort((a, b) => a.Priority != b.Priority ? a.Priority.CompareTo(b.Priority) : a.Dest.Id.CompareTo(b.Dest.Id));
         bool sitesDone = false;
@@ -48,7 +46,10 @@ public sealed partial class Sim
         }
         if (!sitesDone) AssignSiteWork();
         if (_idle.Count > 0) PushSurplus();
+        if (_idle.Count > 0) ParkCarts();
     }
+
+    // ---------- requests ----------
 
     private void CollectRequests()
     {
@@ -56,65 +57,123 @@ public sealed partial class Sim
         foreach (var b in Buildings)
         {
             if (b.Dead) continue;
-            if (!b.Built)
-            {
-                for (int g = 0; g < 2; g++)
+            if (b.HasOrder)
+                for (int g = 0; g < GoodCount; g++)
                 {
-                    int need = b.Def.Cost((Good)g) - b.Delivered[g] - b.Incoming[g];
-                    if (need > 0) Add(b, (Good)g, need, 3, SourceRule.NoDepots);
+                    if (g == C.CurrencyIndex) continue;
+                    int need = b.OrderCost[g] - b.OrderDelivered[g] - b.OrderIncoming[g];
+                    if (need > 0) Add(b, g, need, 3, SourceRule.NoFront, toOrder: true);
                 }
-                continue;
-            }
+            if (!b.Built) continue;
             var d = b.Def;
-            if (d.Ammo is { } ammo)
-            {
-                int have = b.Stock[(int)ammo] + b.Incoming[(int)ammo];
-                if (have < d.Magazine * Config.RefillThreshold)
-                {
-                    bool urgent = b.InCombat || b.Stock[(int)ammo] <= d.Magazine * Config.CriticalAmmo;
-                    Add(b, ammo, d.Magazine - have, urgent ? 1 : 2, SourceRule.Any);
-                }
-            }
+            if (d.Tower != null && d.Tower.Ammo.Length > 0) AmmoRequest(b);
             if (b.Paused) continue;
-            if (d.Input is { } input) InputRequest(b, input);
-            if (d.Input2 is { } input2) InputRequest(b, input2);
-            if (b.Kind == Kind.Depot)
-                for (int g = (int)Good.Arrows; g < Goods.Count; g++)
+            if (d.Producer != null && d.Producer.Recipes.Length > 0)
+                foreach (var (g, n) in d.Producer.Recipes[Math.Clamp(b.Recipe, 0, d.Producer.Recipes.Length - 1)].Ins)
+                    InputRequest(b, g, n);
+            if (d.Storage is { Front: true })
+                for (int g = 0; g < GoodCount; g++)
                 {
-                    int need = b.Space((Good)g);
-                    if (need > 0) Add(b, (Good)g, need, 5, SourceRule.StorageOnly);
+                    if (!C.Goods[g].IsAmmo) continue;
+                    int need = Space(b, g);
+                    if (need > 0) Add(b, g, need, 5, SourceRule.StorageOnly);
                 }
+            if (d.Market != null) MarketRequests(b);
         }
     }
 
-    private void InputRequest(Building b, Good g)
+    /// <summary>A tower asks for the first ammo in its list the settlement has, up to a full magazine.</summary>
+    private void AmmoRequest(Building b)
     {
-        int have = b.Stock[(int)g] + b.Incoming[(int)g];
-        if (have <= b.Def.InputCap / 2) Add(b, g, b.Def.InputCap - have, 4, SourceRule.Any);
+        int mag = Magazine(b);
+        int have = 0;
+        foreach (var a in b.Def.Tower!.Ammo) have += b.Stock[a.GoodIndex] + b.Incoming[a.GoodIndex];
+        if (have >= mag * Config.RefillThreshold) return;
+        int loaded = 0;
+        foreach (var a in b.Def.Tower.Ammo) loaded += b.Stock[a.GoodIndex];
+        bool urgent = b.InCombat || loaded <= mag * Config.CriticalAmmo;
+        foreach (var a in b.Def.Tower.Ammo)
+        {
+            if (Total(a.GoodIndex) <= 0) continue;
+            Add(b, a.GoodIndex, mag - have, urgent ? 1 : 2, SourceRule.Any);
+            return;
+        }
     }
 
-    private void Add(Building dest, Good g, int need, int priority, SourceRule rule) =>
-        _requests.Add(new Request { Dest = dest, Good = g, Need = need, Priority = priority, Rule = rule });
+    private void InputRequest(Building b, int g, int perBatch)
+    {
+        int cap = InputCap(b, perBatch);
+        int have = b.Stock[g] + b.Incoming[g];
+        if (have <= cap / 2) Add(b, g, cap - have, 4, SourceRule.Any);
+    }
+
+    private static int InputCap(Building b, int perBatch) => Math.Max(b.Def.Producer!.InputCap, perBatch * 2);
+
+    private void MarketRequests(Building m)
+    {
+        int lot = m.Def.Market!.Lot;
+        for (int g = 0; g < GoodCount; g++)
+        {
+            if (m.SellAbove[g] < 0) continue;
+            int surplus = Total(g) - m.Stock[g] - m.SellAbove[g];
+            int need = Math.Min(lot * 2 - m.Stock[g] - m.Incoming[g], surplus);
+            if (need > 0) Add(m, g, need, 5, SourceRule.NoFront);
+        }
+    }
+
+    private void Add(Building dest, int g, int need, int priority, SourceRule rule, bool toOrder = false) =>
+        _requests.Add(new Request { Dest = dest, Good = g, Need = need, Priority = priority, Rule = rule, ToOrder = toOrder });
 
     private bool Allowed(Building src, Request r)
     {
-        if (src == r.Dest || src.Dead || !src.Built) return false;
-        bool producer = src.Def.Output == r.Good;
-        bool storage = src.Def.IsStorage;
-        if (!producer && !storage) return false;
+        if (src == r.Dest || !Offers(src, r.Good)) return false;
+        if (src.Def.Market != null && r.Dest.Def.Market != null) return false;
+        bool front = src.Def.Storage?.Front == true;
         return r.Rule switch
         {
-            SourceRule.ProducersOnly => producer,
-            SourceRule.NoDepots => src.Kind != Kind.Depot,
-            SourceRule.StorageOnly => storage && src.Kind != Kind.Depot,
+            SourceRule.NoFront => !front,
+            SourceRule.StorageOnly => src.Def.IsStorage && !front && src.Def.Market == null,
             _ => true,
         };
     }
 
+    // ---------- capacity ----------
+
+    public int Magazine(Building b) => b.Def.Tower == null ? 0 : (int)(b.Def.Tower.Magazine + b.UpgradeSum(u => u.Magazine));
+
+    /// <summary>How much more of a good a building will take, counting what is on its way.</summary>
+    public int Space(Building b, int g) => Math.Max(0, Capacity(b, g) - b.Stock[g] - b.Incoming[g]);
+
+    public int Capacity(Building b, int g)
+    {
+        if (!b.Built || g == C.CurrencyIndex) return 0;
+        var d = b.Def;
+        if (d.Market != null) return b.SellAbove[g] >= 0 || b.BuyBelow[g] >= 0 ? d.Market.Lot * 4 : 0;
+        if (d.StoreCap != null) return d.StoreCap[g];
+        if (IsAmmoOf(d, g))
+        {
+            int other = 0;
+            foreach (var a in d.Tower!.Ammo) if (a.GoodIndex != g) other += b.Stock[a.GoodIndex];
+            return Math.Max(0, Magazine(b) - other);
+        }
+        if (d.Producer != null && d.Producer.Recipes.Length > 0)
+        {
+            var r = d.Producer.Recipes[Math.Clamp(b.Recipe, 0, d.Producer.Recipes.Length - 1)];
+            foreach (var (ig, n) in r.Ins) if (ig == g) return InputCap(b, n);
+            if (IsOutput(d, g)) return d.Producer.OutputCap;
+        }
+        if (d.Harvester != null && IsOutput(d, g)) return d.Harvester.OutputCap;
+        return 0;
+    }
+
+    // ---------- dispatch ----------
+
+    private int CarryCap(Carrier c, int g) =>
+        Math.Max(1, (int)(C.Goods[g].Carry * (c.IsCart ? Config.CartCapacity : 1) * Mods.Get("carrier.capacity")));
+
     private void Fulfil(Request r)
     {
         int need = r.Need;
-        int cap = Goods.CarryCapacity[(int)r.Good];
         int guard = 0;
         while (need > 0 && _idle.Count > 0 && guard++ < 12)
         {
@@ -122,103 +181,131 @@ public sealed partial class Sim
             float best = float.MaxValue;
             foreach (var b in Buildings)
             {
-                if (b.Available(r.Good) <= 0 || !Allowed(b, r)) continue;
-                float d = Paths.Dist(b.CX, b.CY, r.Dest.CX, r.Dest.CY);
+                if (b.Dead || b.Available(r.Good) <= 0 || !Allowed(b, r)) continue;
+                float d = Map.Dist(b.CX, b.CY, r.Dest.CX, r.Dest.CY);
                 if (d < best) { best = d; src = b; }
             }
             if (src == null) return;
-            // Front supply only: a depot does not pull from a store that is closer to the wall.
-            if (r.Rule == SourceRule.StorageOnly && best < 6) return;
-            int amount = Math.Min(Math.Min(cap, need), src.Available(r.Good));
-            if (!Dispatch(JobKind.Haul, src, r.Dest, r.Good, amount, r.Priority)) return;
-            need -= amount;
+            if (r.Rule == SourceRule.StorageOnly && best < 6) return;   // front supply only
+            int sent = Dispatch(JobKind.Haul, src, r.Dest, r.Good, Math.Min(need, src.Available(r.Good)), r.Priority, r.ToOrder);
+            if (sent <= 0) return;
+            need -= sent;
         }
     }
 
-    /// <summary>Send the nearest idle carrier; false if no carrier can reach the source.</summary>
-    private bool Dispatch(JobKind kind, Building? src, Building dest, Good g, int amount, int priority)
+    /// <summary>Send a cart (when one can reach both ends by road and the load is big) or the
+    /// nearest idle carrier. Returns the amount it will carry, or 0.</summary>
+    private int Dispatch(JobKind kind, Building? src, Building dest, int g, int amount, int priority, bool toOrder = false)
     {
         var first = src ?? dest;
-        _idle.Sort((a, b) => Paths.Dist(a.X, a.Y, first.CX, first.CY).CompareTo(Paths.Dist(b.X, b.Y, first.CX, first.CY)));
-        for (int k = 0; k < Math.Min(3, _idle.Count); k++)
+        if (kind == JobKind.Haul && src != null && amount > C.Goods[g].Carry && Paths.RoadBeside(src) && Paths.RoadBeside(dest))
+            foreach (var cart in _idle.Where(c => c.IsCart).OrderBy(c => Map.Dist(c.X, c.Y, first.CX, first.CY)).Take(2))
+                if (Paths.FindPath(TileOf(cart), first, cart.Path, cart: true))
+                    return Assign(cart, kind, src, dest, g, Math.Min(amount, CarryCap(cart, g)), priority, toOrder);
+        _idle.Sort((a, b) => Map.Dist(a.X, a.Y, first.CX, first.CY).CompareTo(Map.Dist(b.X, b.Y, first.CX, first.CY)));
+        for (int k = 0, tried = 0; k < _idle.Count && tried < 3; k++)
         {
             var c = _idle[k];
+            if (c.IsCart) continue;
+            tried++;
             if (!Paths.FindPath(TileOf(c), first, c.Path)) continue;
-            c.PathIndex = 0;
-            c.Job = new Job { Kind = kind, Source = src, Dest = dest, Good = g, Amount = amount, Priority = priority };
-            c.Goal = first;
-            c.IdleTime = 0;
-            if (kind == JobKind.Haul)
-            {
-                src!.Outgoing[(int)g] += amount;
-                dest.Incoming[(int)g] += amount;
-                c.State = CarrierState.ToSource;
-            }
-            else
-            {
-                dest.Builders++;
-                c.State = CarrierState.ToDest;
-            }
-            _idle.RemoveAt(k);
-            JobsByPriority[Math.Clamp(priority, 0, 5)]++;
-            return true;
+            return Assign(c, kind, src, dest, g, Math.Min(amount, CarryCap(c, g)), priority, toOrder);
         }
-        return false;
+        return 0;
     }
 
-    /// <summary>Builders for sites with all materials, then repairs away from the fighting.</summary>
+    private int Assign(Carrier c, JobKind kind, Building? src, Building dest, int g, int amount, int priority, bool toOrder)
+    {
+        c.PathIndex = 0;
+        c.Job = new Job { Kind = kind, Source = src, Dest = dest, Good = g, Amount = amount, Priority = priority, ToOrder = toOrder };
+        c.Goal = src ?? dest;
+        c.IdleTime = 0;
+        if (kind == JobKind.Haul)
+        {
+            src!.Outgoing[g] += amount;
+            if (toOrder) dest.OrderIncoming[g] += amount; else dest.Incoming[g] += amount;
+            c.State = CarrierState.ToSource;
+        }
+        else
+        {
+            dest.Builders++;
+            c.State = CarrierState.ToDest;
+        }
+        _idle.Remove(c);
+        JobsByPriority[Math.Clamp(priority, 0, 5)]++;
+        return Math.Max(1, amount);
+    }
+
+    private bool OrderReady(Building b)
+    {
+        for (int g = 0; g < GoodCount; g++)
+            if (g != C.CurrencyIndex && b.OrderDelivered[g] < b.OrderCost[g]) return false;
+        return true;
+    }
+
+    /// <summary>Builders for sites and upgrades with all their goods, then repairs away from the fighting.</summary>
     private void AssignSiteWork()
     {
         foreach (var b in Buildings)
         {
-            if (_idle.Count == 0) return;
-            if (b.Dead || b.Built || b.Builders >= Config.MaxBuilders) continue;
-            bool ready = b.Delivered[0] >= b.Def.Wood && b.Delivered[1] >= b.Def.Stone;
-            if (ready) Dispatch(JobKind.Build, null, b, Good.Log, 0, 3);
+            if (_idle.All(c => c.IsCart)) return;
+            if (b.Dead || !b.HasOrder || b.Builders >= Config.MaxBuilders || !OrderReady(b)) continue;
+            Dispatch(JobKind.Build, null, b, 0, 0, 3);
         }
         foreach (var b in Buildings)
         {
-            if (_idle.Count == 0) return;
-            if (b.Dead || !b.Damaged || b.Builders > 0 || Time - b.DamagedAt < 4) continue;
-            if (EnemyNear(b.CX, b.CY, 8)) continue;
-            Dispatch(JobKind.Repair, null, b, Good.Log, 0, 3);
+            if (_idle.All(c => c.IsCart)) return;
+            if (b.Dead || !b.Damaged || b.HasOrder || b.Builders > 0 || Time - b.DamagedAt < 4) continue;
+            if (Grid.Any(b.CX, b.CY, 8, e => Map.Dist(e.X, e.Y, b.CX, b.CY) < 8)) continue;
+            Dispatch(JobKind.Repair, null, b, 0, 0, 3);
         }
     }
 
-    /// <summary>Producers' output goes to the nearest store with room.</summary>
+    /// <summary>Outputs go to the nearest store with room; ammunition to an armoury first.
+    /// What a market bought goes to storage too.</summary>
     private void PushSurplus()
     {
         foreach (var b in Buildings)
         {
             if (_idle.Count == 0) return;
-            if (b.Dead || !b.Built || b.Def.Output is not { } g) continue;
-            int avail = b.Available(g);
-            int cap = Goods.CarryCapacity[(int)g];
-            if (avail <= 0 || (avail < Math.Min(cap, b.Def.OutputCap / 2) && b.Stock[(int)g] + b.Def.OutputAmount <= b.Def.OutputCap)) continue;
-            Building? dest = null;
-            float best = float.MaxValue;
-            foreach (var s in Buildings)
+            if (b.Dead || !b.Built) continue;
+            bool market = b.Def.Market != null;
+            for (int g = 0; g < GoodCount; g++)
             {
-                if (!s.Built || s.Dead || !s.Def.IsStorage || s.Space(g) <= 0) continue;
-                float d = Paths.Dist(b.CX, b.CY, s.CX, s.CY);
-                // Ammunition goes to a depot when there is one with room: it is the armory.
-                if (s.Kind == Kind.Depot) d -= 1000;
-                if (d < best) { best = d; dest = s; }
+                if (!(market ? Offers(b, g) : IsOutput(b.Def, g) && !b.Def.IsStorage)) continue;
+                int avail = b.Available(g);
+                int cap = C.Goods[g].Carry;
+                int outCap = Capacity(b, g);
+                if (avail <= 0 || (avail < Math.Min(cap, Math.Max(1, outCap / 2)) && b.Stock[g] < outCap - 1 && !market)) continue;
+                Building? dest = null;
+                float best = float.MaxValue;
+                foreach (var s in Buildings)
+                {
+                    if (s == b || !s.Built || s.Dead || !s.Def.IsStorage || s.Def.Market != null || Space(s, g) <= 0) continue;
+                    float d = Map.Dist(b.CX, b.CY, s.CX, s.CY);
+                    if (s.Def.Storage?.Front == true && C.Goods[g].IsAmmo) d -= 1000;
+                    if (d < best) { best = d; dest = s; }
+                }
+                if (dest == null) continue;
+                Dispatch(JobKind.Haul, b, dest, g, Math.Min(avail, Space(dest, g)), 5);
+                if (_idle.Count == 0) return;
             }
-            if (dest == null) continue;
-            int amount = Math.Min(Math.Min(cap, avail), dest.Space(g));
-            Dispatch(JobKind.Haul, b, dest, g, amount, 5);
+        }
+    }
+
+    /// <summary>Idle carts wait at their stable.</summary>
+    private void ParkCarts()
+    {
+        foreach (var c in _idle)
+        {
+            if (!c.IsCart || c.Stable < 0 || c.Moving) continue;
+            var s = ById(c.Stable);
+            if (s == null || s.DistanceTo(c.X, c.Y) < 1.6f) continue;
+            if (Paths.FindPath(TileOf(c), s, c.Path, cart: true)) { c.PathIndex = 0; c.Goal = s; c.State = CarrierState.Returning; }
         }
     }
 
     public int TileOf(Carrier c) => Map.Index(Math.Clamp((int)c.X, 0, Map.W - 1), Math.Clamp((int)c.Y, 0, Map.H - 1));
-
-    private bool EnemyNear(float x, float y, float r)
-    {
-        foreach (var e in Enemies)
-            if (!e.Dead && Paths.Dist(e.X, e.Y, x, y) < r) return true;
-        return false;
-    }
 
     // ---------- carriers ----------
 
@@ -227,28 +314,19 @@ public sealed partial class Sim
         if (c.Dead) return;
         c.PrevX = c.X;
         c.PrevY = c.Y;
-        if (c.State == CarrierState.Sheltered)
-        {
-            StepSheltered(c, dt);
-            return;
-        }
+        if (c.State == CarrierState.Sheltered) { StepSheltered(c, dt); return; }
         if (c.State != CarrierState.Fleeing && Threatened(c)) { Flee(c); return; }
-
         if (c.Moving) { Walk(c, dt); return; }
-
         switch (c.State)
         {
             case CarrierState.Idle:
                 c.IdleTime += dt;
-                if (c.IdleTime > 4 && Paths.Dist(c.X, c.Y, Hall.CX, Hall.CY) > 6) GoHome(c);
+                if (!c.IsCart && c.IdleTime > 4 && HallOrNull != null && Map.Dist(c.X, c.Y, Hall.CX, Hall.CY) > 6) GoHome(c);
                 break;
             case CarrierState.ToSource: PickUp(c); break;
-            case CarrierState.ToDest: ArriveAtDest(c, dt); break;
-            case CarrierState.Building: Work(c, dt); break;
-            case CarrierState.Fleeing:
-                c.State = CarrierState.Sheltered;
-                c.Timer = 0;
-                break;
+            case CarrierState.ToDest: Arrive(c, dt); break;
+            case CarrierState.Building: BuilderWork(c, dt); break;
+            case CarrierState.Fleeing: c.State = CarrierState.Sheltered; c.Timer = 0; break;
             case CarrierState.Returning: DropOff(c); break;
         }
     }
@@ -256,13 +334,10 @@ public sealed partial class Sim
     private void Walk(Carrier c, float dt)
     {
         int next = c.Path[c.PathIndex];
-        if (!Paths.Walkable(next))
-        {
-            Repath(c);
-            return;
-        }
+        if (!Paths.Walkable(next)) { Repath(c); return; }
         int here = TileOf(c);
-        float speed = Config.CarrierSpeed * (Map.Road[here] ? Config.RoadSpeed : Map.Terrain[here] == Terrain.Forest ? Config.ForestSpeed : 1f);
+        float speed = c.IsCart ? (Map.Road[here] ? Config.CartSpeed : Config.CartSpeed * 0.3f) : Config.CarrierSpeed * Map.WalkSpeed(here);
+        speed *= Mods.Get("carrier.speed");
         if (c.State == CarrierState.Fleeing) speed *= 1.25f;
         float tx = Map.X(next) + 0.5f, ty = Map.Y(next) + 0.5f;
         float dx = tx - c.X, dy = ty - c.Y;
@@ -276,15 +351,10 @@ public sealed partial class Sim
 
     private void Repath(Carrier c)
     {
-        if (c.Goal == null || c.Goal.Dead || !Paths.FindPath(TileOf(c), c.Goal, c.Path))
-        {
-            CancelJob(c);
-            return;
-        }
+        if (c.Goal == null || c.Goal.Dead || !Paths.FindPath(TileOf(c), c.Goal, c.Path, c.IsCart)) { CancelJob(c); return; }
         c.PathIndex = 0;
     }
 
-    /// <summary>A new building may stand on someone's path: send them round it.</summary>
     private void RepathCarriersThrough(Building b)
     {
         foreach (var c in Carriers)
@@ -294,7 +364,7 @@ public sealed partial class Sim
             {
                 int i = c.Path[k];
                 if (!b.Covers(Map.X(i), Map.Y(i))) continue;
-                if (b.Kind != Kind.Gate) Repath(c);
+                if (!b.Def.Gate) Repath(c);
                 break;
             }
         }
@@ -304,62 +374,61 @@ public sealed partial class Sim
     {
         var j = c.Job!;
         var src = j.Source!;
-        int amount = Math.Min(j.Amount, src.Stock[(int)j.Good]);
-        src.Stock[(int)j.Good] -= amount;
-        src.Outgoing[(int)j.Good] = Math.Max(0, src.Outgoing[(int)j.Good] - j.Amount);
+        int g = j.Good;
+        int amount = Math.Min(j.Amount, src.Stock[g]);
+        src.Stock[g] -= amount;
+        src.Outgoing[g] = Math.Max(0, src.Outgoing[g] - j.Amount);
         if (amount <= 0)
         {
-            j.Dest.Incoming[(int)j.Good] = Math.Max(0, j.Dest.Incoming[(int)j.Good] - j.Amount);
+            Release(j.Dest, g, j.Amount, j.ToOrder);
             Done(c);
             return;
         }
-        // The destination keeps the full reservation until delivery; trim it to what we carry.
-        j.Dest.Incoming[(int)j.Good] -= j.Amount - amount;
+        Release(j.Dest, g, j.Amount - amount, j.ToOrder);
         j.Amount = amount;
-        c.Carrying = j.Good;
+        c.Carrying = g;
         c.Amount = amount;
         c.State = CarrierState.ToDest;
         c.Goal = j.Dest;
-        if (!Paths.FindPath(TileOf(c), j.Dest, c.Path)) { CancelJob(c); return; }
+        if (!Paths.FindPath(TileOf(c), j.Dest, c.Path, c.IsCart)) { CancelJob(c); return; }
         c.PathIndex = 0;
     }
 
-    private void ArriveAtDest(Carrier c, float dt)
+    private static void Release(Building b, int g, int n, bool toOrder)
+    {
+        if (toOrder) b.OrderIncoming[g] = Math.Max(0, b.OrderIncoming[g] - n);
+        else b.Incoming[g] = Math.Max(0, b.Incoming[g] - n);
+    }
+
+    private void Arrive(Carrier c, float dt)
     {
         var j = c.Job!;
+        if (j.Kind != JobKind.Haul) { c.State = CarrierState.Building; BuilderWork(c, dt); return; }
         var dest = j.Dest;
-        if (j.Kind != JobKind.Haul)
-        {
-            c.State = CarrierState.Building;
-            Work(c, dt);
-            return;
-        }
-        int g = (int)j.Good;
-        dest.Incoming[g] = Math.Max(0, dest.Incoming[g] - j.Amount);
-        if (!dest.Built) dest.Delivered[g] += c.Amount;
-        else dest.Stock[g] = Math.Min(dest.Capacity(j.Good) + c.Amount, dest.Stock[g] + c.Amount);
-        Delivered[g] += c.Amount;
+        int g = j.Good;
+        Release(dest, g, j.Amount, j.ToOrder);
+        if (j.ToOrder) dest.OrderDelivered[g] += c.Amount;
+        else dest.Stock[g] += c.Amount;
+        if (Delivered.Length == GoodCount) Delivered[g] += c.Amount;
+        Stat("delivered");
         c.Amount = 0;
         Done(c);
     }
 
-    /// <summary>Goods delivered so far, by good (for tests and the HUD).</summary>
-    public readonly int[] Delivered = new int[Goods.Count];
-
-    private void Work(Carrier c, float dt)
+    private void BuilderWork(Carrier c, float dt)
     {
         var b = c.Job!.Dest;
         if (b.Dead) { Done(c); return; }
         if (c.Job.Kind == JobKind.Build)
         {
-            if (b.Built) { Done(c); return; }
-            b.Progress += dt * Config.BuilderRate * (Hungry ? 0.5f : 1f);
-            b.Hp = MathF.Min(b.Def.Hp, b.Hp + b.Def.Hp * 0.5f * dt / MathF.Max(1, b.Def.BuildTime));
-            if (b.Progress >= b.Def.BuildTime) { Complete(b); Done(c); }
+            if (!b.HasOrder) { Done(c); return; }
+            b.Progress += dt * (Hungry ? 0.5f : 1f);
+            if (!b.Built) b.Hp = MathF.Min(b.MaxHp, b.Hp + b.MaxHp * 0.5f * dt / MathF.Max(1, b.OrderTime));
+            if (b.Progress >= b.OrderTime) { FinishOrder(b); Done(c); }
             return;
         }
-        if (!b.Damaged || EnemyNear(b.CX, b.CY, 6)) { Done(c); return; }
-        b.Hp = MathF.Min(b.Def.Hp, b.Hp + Config.RepairRate * dt);
+        if (!b.Damaged || Grid.Any(b.CX, b.CY, 6, e => Map.Dist(e.X, e.Y, b.CX, b.CY) < 6)) { Done(c); return; }
+        b.Hp = MathF.Min(b.MaxHp, b.Hp + Config.RepairRate * dt);
     }
 
     private void Done(Carrier c)
@@ -374,16 +443,15 @@ public sealed partial class Sim
         if (c.Amount > 0) SendToStore(c);
     }
 
-    /// <summary>Drop a job, give back reservations. Goods in hand go to the nearest store.</summary>
+    /// <summary>Drop a job and give back reservations. Goods in hand go to the nearest store.</summary>
     public void CancelJob(Carrier c)
     {
         var j = c.Job;
         if (j != null && j.Kind == JobKind.Haul)
         {
-            int g = (int)j.Good;
             if (c.State == CarrierState.ToSource && j.Source != null)
-                j.Source.Outgoing[g] = Math.Max(0, j.Source.Outgoing[g] - j.Amount);
-            j.Dest.Incoming[g] = Math.Max(0, j.Dest.Incoming[g] - j.Amount);
+                j.Source.Outgoing[j.Good] = Math.Max(0, j.Source.Outgoing[j.Good] - j.Amount);
+            Release(j.Dest, j.Good, j.Amount, j.ToOrder);
         }
         Done(c);
     }
@@ -394,19 +462,19 @@ public sealed partial class Sim
         float bd = float.MaxValue;
         foreach (var s in Buildings)
         {
-            if (!s.Built || s.Dead || !s.Def.IsStorage || s.Space(c.Carrying) < c.Amount) continue;
-            float d = Paths.Dist(c.X, c.Y, s.CX, s.CY);
+            if (!s.Built || s.Dead || !s.Def.IsStorage || s.Def.Market != null || Space(s, c.Carrying) < c.Amount) continue;
+            float d = Map.Dist(c.X, c.Y, s.CX, s.CY);
             if (d < bd) { bd = d; best = s; }
         }
-        if (best == null || !Paths.FindPath(TileOf(c), best, c.Path))
+        if (best == null || !Paths.FindPath(TileOf(c), best, c.Path, c.IsCart))
         {
-            c.Amount = 0;                         // nowhere to put it: dropped
+            c.Amount = 0;
             c.State = CarrierState.Idle;
             return;
         }
         c.Goal = best;
         c.PathIndex = 0;
-        best.Incoming[(int)c.Carrying] += c.Amount;
+        best.Incoming[c.Carrying] += c.Amount;
         c.State = CarrierState.Returning;
     }
 
@@ -415,9 +483,8 @@ public sealed partial class Sim
         var s = c.Goal;
         if (c.Amount > 0 && s != null && !s.Dead)
         {
-            int g = (int)c.Carrying;
-            s.Incoming[g] = Math.Max(0, s.Incoming[g] - c.Amount);
-            s.Stock[g] = Math.Min(s.Capacity(c.Carrying), s.Stock[g] + c.Amount);
+            s.Incoming[c.Carrying] = Math.Max(0, s.Incoming[c.Carrying] - c.Amount);
+            s.Stock[c.Carrying] = Math.Min(Capacity(s, c.Carrying), s.Stock[c.Carrying] + c.Amount);
         }
         c.Amount = 0;
         c.Goal = null;
@@ -436,51 +503,41 @@ public sealed partial class Sim
 
     // ---------- danger ----------
 
-    /// <summary>An enemy close by with no wall between us (crows fly over walls).</summary>
-    private bool Threatened(Carrier c)
-    {
-        foreach (var e in Enemies)
-        {
-            if (e.Dead) continue;
-            float d = Paths.Dist(e.X, e.Y, c.X, c.Y);
-            if (d > Config.DangerRadius) continue;
-            if (e.Def.Flying || !Paths.WallBetween(e.X, e.Y, c.X, c.Y)) return true;
-        }
-        return false;
-    }
+    private bool Threatened(Carrier c) =>
+        Grid.Any(c.X, c.Y, Config.DangerRadius, e =>
+            Map.Dist(e.X, e.Y, c.X, c.Y) <= Config.DangerRadius && (e.Def.Flying || !Paths.WallBetween(e.X, e.Y, c.X, c.Y)));
+
+    public int Fled;
 
     private void Flee(Carrier c)
     {
         bool hadJob = c.Job != null;
-        if (hadJob) CancelJob(c);
         if (c.State == CarrierState.Returning && c.Amount > 0 && c.Goal != null)
-            c.Goal.Incoming[(int)c.Carrying] = Math.Max(0, c.Goal.Incoming[(int)c.Carrying] - c.Amount);
+            c.Goal.Incoming[c.Carrying] = Math.Max(0, c.Goal.Incoming[c.Carrying] - c.Amount);
+        c.Amount = 0;                              // dropped while running
+        if (hadJob) CancelJob(c);
         Building? best = null;
         float bd = float.MaxValue;
         foreach (var b in Buildings)
         {
             if (!b.Built || b.Dead || !b.Def.Shelter) continue;
-            float d = Paths.Dist(c.X, c.Y, b.CX, b.CY);
-            if (EnemyNear(b.CX, b.CY, 2.5f)) d += 30;
+            float d = Map.Dist(c.X, c.Y, b.CX, b.CY);
+            if (Grid.Any(b.CX, b.CY, 2.5f, e => Map.Dist(e.X, e.Y, b.CX, b.CY) < 2.5f)) d += 30;
             if (d < bd) { bd = d; best = b; }
         }
-        c.Amount = 0;                              // dropped while running
         c.Shelter = best;
         c.Goal = best;
         c.State = CarrierState.Fleeing;
-        if (best == null || !Paths.FindPath(TileOf(c), best, c.Path)) { c.Path.Clear(); }
+        if (best == null || !Paths.FindPath(TileOf(c), best, c.Path)) c.Path.Clear();
         c.PathIndex = 0;
         if (hadJob) Fled++;
     }
-
-    /// <summary>Jobs dropped because a carrier ran from the horde.</summary>
-    public int Fled;
 
     private void StepSheltered(Carrier c, float dt)
     {
         var s = c.Shelter;
         if (s == null || s.Dead) { c.State = CarrierState.Idle; return; }
-        if (EnemyNear(s.CX, s.CY, Config.ShelterClearRadius)) { c.Timer = 0; return; }
+        if (Grid.Any(s.CX, s.CY, Config.ShelterClearRadius, e => Map.Dist(e.X, e.Y, s.CX, s.CY) < Config.ShelterClearRadius)) { c.Timer = 0; return; }
         c.Timer += dt;
         if (c.Timer < 3) return;
         c.State = CarrierState.Idle;

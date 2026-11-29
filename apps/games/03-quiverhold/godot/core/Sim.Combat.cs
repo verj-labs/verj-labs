@@ -3,106 +3,142 @@ using System.Collections.Generic;
 
 namespace Quiverhold.Core;
 
-/// <summary>Towers that fire what the settlement makes, projectiles, and the horde.</summary>
+/// <summary>
+/// Towers fire whatever ammunition goods their definition lists (best first), projectiles fly
+/// by archetype, and the horde follows its behaviour flags: hunting carriers, flying, going
+/// for stores and eating from them, breaking walls, spawning more.
+/// </summary>
 public sealed partial class Sim
 {
-    public int ArrowsFired, StonesFired, BoltsFired, HallShots;
-    public int DryShots;                       // a tower had a target and no ammo
+    public readonly Dictionary<string, int> ShotsFired = new();   // by projectile archetype
+    public int DryShots;
+
+    // ---------- towers ----------
+
+    public float Range(Building b) => (b.Def.Tower!.Range + b.UpgradeSum(u => u.Range)) * Mods.Get("tower.range", "tower.range." + b.Def.Id);
+
+    private float DamageOf(Building b, float baseDamage) =>
+        (baseDamage + b.UpgradeSum(u => u.Damage)) * Mods.Get("tower.damage", "tower.damage." + b.Def.Id);
+
+    /// <summary>The ammo a tower will fire next: the first in its list that is loaded.</summary>
+    public AmmoDef? LoadedAmmo(Building b)
+    {
+        foreach (var a in b.Def.Tower!.Ammo) if (b.Stock[a.GoodIndex] > 0) return a;
+        return null;
+    }
+
+    public int Loaded(Building b)
+    {
+        int n = 0;
+        if (b.Def.Tower != null) foreach (var a in b.Def.Tower.Ammo) n += b.Stock[a.GoodIndex];
+        return n;
+    }
+
+    public float AmmoFraction(Building b)
+    {
+        if (b.Def.Tower == null || b.Def.Tower.Infinite) return 1;
+        int mag = Magazine(b);
+        return mag == 0 ? 0 : Loaded(b) / (float)mag;
+    }
+
+    public bool Crewed(Building b) => b.Def.Workers == 0 || b.Workers >= b.Def.Workers || b.Def.Tower?.NeedsCrew == false;
 
     private void StepTowers(float dt)
     {
         foreach (var b in Buildings)
         {
-            if (b.Dead || !b.Built || !b.Def.IsTower) continue;
+            if (b.Dead || !b.Built || b.Def.Tower is not { } t) continue;
             b.CombatTimer -= dt;
             b.Cooldown -= dt;
-            if (!b.Crewed) { b.Status = "No crew: needs a free settler"; continue; }
-            if (b.Def.Ammo != null && b.Status.StartsWith("No crew")) b.Status = "";
+            if (!Crewed(b)) { b.Status = "No crew: needs a free settler"; continue; }
             if (b.Cooldown > 0) continue;
             var target = FindTarget(b);
             if (target == null)
             {
-                if (b.Def.Ammo != null) b.Status = b.Ammo == 0 ? "Out of ammo" : "Watching";
+                if (!t.Infinite) b.Status = Loaded(b) == 0 ? "Out of ammo" : "Watching";
                 continue;
             }
             b.CombatTimer = 5;
             b.Aim = MathF.Atan2(target.Y - b.CY, target.X - b.CX);
-            if (b.Def.Ammo is { } ammo)
+            float damage = t.Damage, burn = 0;
+            int ammoGood = -1;
+            if (!t.Infinite)
             {
-                if (b.Stock[(int)ammo] <= 0)
+                var a = LoadedAmmo(b);
+                if (a == null)
                 {
                     b.Status = "Out of ammo!";
                     DryShots++;
                     b.Cooldown = 0.5f;
-                    AddAlert("dry" + b.Id, $"{b.Def.Name} is out of {Goods.Name(ammo).ToLower()}!", b.CX, b.CY, Severity.Danger);
+                    AddAlert("dry" + b.Id, $"{b.Def.Name} is out of ammunition!", b.CX, b.CY, Severity.Danger);
                     continue;
                 }
-                b.Stock[(int)ammo]--;
-                Score.AmmoFired++;
-                if (b.AmmoFraction <= Config.CriticalAmmo)
-                    AddAlert("low" + b.Id, $"{b.Def.Name} low on {Goods.Name(ammo).ToLower()}", b.CX, b.CY, Severity.Warning);
+                b.Stock[a.GoodIndex]--;
+                ammoGood = a.GoodIndex;
+                damage = a.Damage;
+                burn = a.Burn;
+                Stat("ammoFired");
+                if (AmmoFraction(b) <= Config.CriticalAmmo)
+                    AddAlert("low" + b.Id, $"{b.Def.Name} low on ammunition", b.CX, b.CY, Severity.Warning);
                 b.Status = "Firing";
             }
-            Fire(b, target);
-            b.Cooldown = b.Def.Interval;
+            b.LastAmmo = ammoGood;
+            Fire(b, target, DamageOf(b, damage), burn, ammoGood);
+            b.Cooldown = t.Interval * Mods.Get("tower.interval", "tower.interval." + b.Def.Id);
             b.LastShot = Time;
         }
     }
 
     private Enemy? FindTarget(Building b)
     {
+        var t = b.Def.Tower!;
+        float range = Range(b);
         Enemy? best = null;
         float bd = float.MaxValue;
-        var d = b.Def;
-        foreach (var e in Enemies)
+        Grid.Near(b.CX, b.CY, range, e =>
         {
-            if (e.Dead) continue;
-            if (e.Def.Flying && !d.HitsAir) continue;
-            float dist = Paths.Dist(e.X, e.Y, b.CX, b.CY);
-            if (dist > d.Range || dist < d.MinRange) continue;
-            // The ballista and catapult prefer the toughest target in reach; bows the nearest.
-            float score = d.Pierce || d.Splash > 0 ? dist - e.Hp * 0.02f : dist;
+            if (e.Def.Flying && !t.Air) return;
+            if (Fog && !Visible(e.X, e.Y)) return;
+            float dist = Map.Dist(e.X, e.Y, b.CX, b.CY);
+            if (dist > range || dist < t.MinRange) return;
+            // Heavy weapons prefer the toughest target in reach; bows the nearest.
+            float score = t.Pierce || t.Splash > 0 ? dist - e.Hp * 0.02f : dist;
             if (score < bd) { bd = score; best = e; }
-        }
+        });
         return best;
     }
 
-    private void Fire(Building b, Enemy t)
+    private bool Visible(float x, float y)
     {
-        float height = b.Kind == Kind.TownHall ? 2.4f : b.Kind == Kind.ArcherTower ? 3.2f : 1.4f;
+        int tx = (int)x, ty = (int)y;
+        return !Map.In(tx, ty) || Map.Visible[Map.Index(tx, ty)];
+    }
+
+    private void Fire(Building b, Enemy t, float damage, float burn, int ammo)
+    {
+        var tw = b.Def.Tower!;
+        float dist = Map.Dist(b.CX, b.CY, t.X, t.Y);
         var p = new Projectile
         {
-            FromX = b.CX, FromY = b.CY, X = b.CX, Y = b.CY, Z = height, PrevX = b.CX, PrevY = b.CY, PrevZ = height,
-            Damage = b.Def.Damage, TargetId = t.Id, ToX = t.X, ToY = t.Y,
+            Shot = tw.Shot, Ammo = ammo, FromX = b.CX, FromY = b.CY, X = b.CX, Y = b.CY, Z = tw.Height, FromZ = tw.Height,
+            PrevX = b.CX, PrevY = b.CY, PrevZ = tw.Height, Damage = damage, Burn = burn, TargetId = t.Id,
+            ToX = t.X, ToY = t.Y, Splash = tw.Splash, Pierce = tw.Pierce, Air = tw.Air,
         };
-        float dist = Paths.Dist(b.CX, b.CY, t.X, t.Y);
-        switch (b.Def.Ammo)
+        if (tw.Pierce)
         {
-            case Good.Shot:
-                p.Kind = ShotKind.Stone;
-                p.Splash = b.Def.Splash;
-                // Lead the target a little along its way.
-                p.ToX = t.X + (t.X - t.PrevX) * 8;
-                p.ToY = t.Y + (t.Y - t.PrevY) * 8;
-                p.Duration = 0.7f + dist / 11f;
-                StonesFired++;
-                break;
-            case Good.Bolts:
-                p.Kind = ShotKind.Bolt;
-                p.Pierce = true;
-                p.DirX = (t.X - b.CX) / MathF.Max(dist, 0.01f);
-                p.DirY = (t.Y - b.CY) / MathF.Max(dist, 0.01f);
-                p.MaxTravel = b.Def.Range + 1.5f;
-                p.Hit = new HashSet<int>();
-                BoltsFired++;
-                break;
-            default:
-                p.Kind = ShotKind.Arrow;
-                p.Duration = 0.15f + dist / 17f;
-                if (b.Kind == Kind.TownHall) HallShots++;
-                else ArrowsFired++;
-                break;
+            p.DirX = (t.X - b.CX) / MathF.Max(dist, 0.01f);
+            p.DirY = (t.Y - b.CY) / MathF.Max(dist, 0.01f);
+            p.MaxTravel = Range(b) + 1.5f;
+            p.Hit = new HashSet<int>();
         }
+        else if (tw.Splash > 0)
+        {
+            p.ToX = t.X + (t.X - t.PrevX) * 8;   // lead the target a little
+            p.ToY = t.Y + (t.Y - t.PrevY) * 8;
+            p.Duration = tw.Shot == "pour" ? 0.5f : 0.7f + dist / 11f;
+        }
+        else p.Duration = 0.15f + dist / 17f;
+        ShotsFired[tw.Shot] = (ShotsFired.TryGetValue(tw.Shot, out int n) ? n : 0) + 1;
         Projectiles.Add(p);
     }
 
@@ -110,54 +146,51 @@ public sealed partial class Sim
     {
         foreach (var p in Projectiles)
         {
-            p.PrevX = p.X;
-            p.PrevY = p.Y;
-            p.PrevZ = p.Z;
-            if (p.Kind == ShotKind.Bolt) { StepBolt(p, dt); continue; }
-            var t = p.Kind == ShotKind.Arrow ? EnemyById(p.TargetId) : null;
+            p.PrevX = p.X; p.PrevY = p.Y; p.PrevZ = p.Z;
+            if (p.Pierce) { StepPiercing(p, dt); continue; }
+            bool homing = p.Splash <= 0;
+            var t = homing ? EnemyById(p.TargetId) : null;
             if (t != null) { p.ToX = t.X; p.ToY = t.Y; }
-            p.T = MathF.Min(1, p.T + dt / p.Duration);
-            float startZ = p.Kind == ShotKind.Stone ? 1.4f : 3f;
-            float arc = Paths.Dist(p.FromX, p.FromY, p.ToX, p.ToY) * (p.Kind == ShotKind.Stone ? 0.4f : 0.08f);
+            p.T = MathF.Min(1, p.T + dt / MathF.Max(0.05f, p.Duration));
+            float arc = Map.Dist(p.FromX, p.FromY, p.ToX, p.ToY) * (homing ? 0.08f : 0.4f);
             p.X = p.FromX + (p.ToX - p.FromX) * p.T;
             p.Y = p.FromY + (p.ToY - p.FromY) * p.T;
-            p.Z = startZ * (1 - p.T) + 4 * arc * p.T * (1 - p.T) + 0.5f * p.T;
+            p.Z = p.FromZ * (1 - p.T) + 4 * arc * p.T * (1 - p.T) + 0.5f * p.T;
             if (p.T < 1) continue;
             p.Done = true;
-            if (p.Kind == ShotKind.Stone)
+            if (!homing)
             {
                 AddEffect(EffectKind.Splash, p.ToX, p.ToY);
-                foreach (var e in Enemies)
+                Grid.Near(p.ToX, p.ToY, p.Splash + 1, e =>
                 {
-                    if (e.Dead || e.Def.Flying) continue;
-                    float d = Paths.Dist(e.X, e.Y, p.ToX, p.ToY);
-                    if (d <= p.Splash + e.Def.Radius) Damage(e, p.Damage * (d < 0.6f ? 1f : 0.7f), e.Def.Armor * 0.5f);
-                }
+                    if (e.Def.Flying && !p.Air) return;
+                    float d = Map.Dist(e.X, e.Y, p.ToX, p.ToY);
+                    if (d <= p.Splash + e.Def.Radius) Hurt(e, p.Damage * (d < 0.6f ? 1f : 0.7f), e.Def.Armor * 0.5f, p.Burn);
+                });
             }
             else if (t != null)
             {
-                Damage(t, p.Damage, t.Def.Armor);
+                Hurt(t, p.Damage, t.Def.Armor, p.Burn);
                 AddEffect(EffectKind.Hit, t.X, t.Y);
             }
         }
     }
 
-    private void StepBolt(Projectile p, float dt)
+    private void StepPiercing(Projectile p, float dt)
     {
         float step = 26f * dt;
         float x0 = p.X, y0 = p.Y;
         p.X += p.DirX * step;
         p.Y += p.DirY * step;
-        p.Z = 1.4f;
         p.Travelled += step;
-        foreach (var e in Enemies)
+        Grid.Near((x0 + p.X) / 2, (y0 + p.Y) / 2, step + 1, e =>
         {
-            if (e.Dead || e.Def.Flying || p.Hit!.Contains(e.Id)) continue;
-            if (SegmentDistance(e.X, e.Y, x0, y0, p.X, p.Y) > 0.45f + e.Def.Radius) continue;
+            if ((e.Def.Flying && !p.Air) || p.Hit!.Contains(e.Id)) return;
+            if (SegmentDistance(e.X, e.Y, x0, y0, p.X, p.Y) > 0.45f + e.Def.Radius) return;
             p.Hit.Add(e.Id);
-            Damage(e, p.Damage, 0);
+            Hurt(e, p.Damage, 0, p.Burn);
             AddEffect(EffectKind.Hit, e.X, e.Y);
-        }
+        });
         int tx = (int)p.X, ty = (int)p.Y;
         if (p.Travelled >= p.MaxTravel || !Map.In(tx, ty) || Map.Solid(Map.Index(tx, ty))) p.Done = true;
     }
@@ -167,7 +200,7 @@ public sealed partial class Sim
         float vx = bx - ax, vy = by - ay;
         float len2 = vx * vx + vy * vy;
         float t = len2 < 1e-6f ? 0 : Math.Clamp(((px - ax) * vx + (py - ay) * vy) / len2, 0, 1);
-        return Paths.Dist(px, py, ax + vx * t, ay + vy * t);
+        return Map.Dist(px, py, ax + vx * t, ay + vy * t);
     }
 
     public Enemy? EnemyById(int id)
@@ -176,32 +209,49 @@ public sealed partial class Sim
         return null;
     }
 
-    /// <summary>Armour takes a flat amount off each hit, never below 1.</summary>
-    public void Damage(Enemy e, float amount, float armor)
+    /// <summary>Armour takes a flat amount off each hit, never below 1; burning ignores it.</summary>
+    public void Hurt(Enemy e, float amount, float armor, float burn = 0)
     {
         if (e.Dead) return;
         e.Hp -= MathF.Max(1, amount - armor);
         e.HitFlash = 1;
-        if (e.Hp > 0) return;
+        if (burn > 0) { e.Burn = MathF.Max(e.Burn, burn); e.BurnTime = Config.BurnTime; }
+        if (e.Hp <= 0) Kill(e);
+    }
+
+    private void Kill(Enemy e)
+    {
+        if (e.Dead) return;
         e.Dead = true;
-        Score.Kills++;
+        Stat("kills");
+        Stat("kills." + e.Def.Id);
+        if (e.Def.Bounty > 0)
+        {
+            float gold = e.Def.Bounty * Mods.Get("bounty");
+            Treasury += gold;
+            Stat("goldEarned", gold);
+        }
         AddEffect(EffectKind.EnemyDied, e.X, e.Y, (int)MathF.Ceiling(e.Def.Radius * 2));
     }
 
     // ---------- the horde ----------
 
-    public Enemy SpawnEnemy(EnemyKind k, float x, float y)
+    public Enemy SpawnEnemy(EnemyDef d, float x, float y)
     {
-        var d = Defs.Of(k);
-        float hpScale = Difficulty == Difficulty.Hard ? 1.15f : Difficulty == Difficulty.Easy ? 0.85f : 1f;
+        float hp = d.Hp * Mods.Get("enemy.hp", "enemy.hp." + d.Id);
         var e = new Enemy
         {
-            Id = _nextId++, Kind = k, Def = d, X = x, Y = y, PrevX = x, PrevY = y, Hp = d.Hp * hpScale,
-            OffX = Rng.Range(-0.28f, 0.28f), OffY = Rng.Range(-0.28f, 0.28f), SpawnCd = 4, Anim = Rng.Range(0f, 6f),
+            Id = _nextId++, Def = d, X = x, Y = y, PrevX = x, PrevY = y, Hp = hp, MaxHp = hp,
+            OffX = Rng.Range(-0.28f, 0.28f), OffY = Rng.Range(-0.28f, 0.28f), SpawnCd = d.Spawns?.Every ?? 0, Anim = Rng.Range(0f, 6f),
         };
         Enemies.Add(e);
         return e;
     }
+
+    public Enemy SpawnEnemy(string id, float x, float y) => SpawnEnemy(C.Enemy(id), x, y);
+
+    private float Speed(Enemy e) => e.Def.Speed * Mods.Get("enemy.speed", "enemy.speed." + e.Def.Id);
+    private float Hit(Enemy e) => e.Def.Damage * Mods.Get("enemy.damage", "enemy.damage." + e.Def.Id);
 
     private void StepEnemies(float dt)
     {
@@ -215,32 +265,40 @@ public sealed partial class Sim
             e.AttackCd -= dt;
             e.HitFlash = MathF.Max(0, e.HitFlash - dt * 5);
             e.Attacking = false;
-            if (e.Kind == EnemyKind.Heart) HeartSpawns(e, dt);
+            if (e.BurnTime > 0)
+            {
+                e.BurnTime -= dt;
+                e.Hp -= e.Burn * dt;
+                if (Ticks % 6 == 0) AddEffect(EffectKind.Burning, e.X, e.Y);
+                if (e.Hp <= 0) { Kill(e); continue; }
+            }
+            if (e.Def.Spawns != null) Spawner(e, dt);
             if (e.Def.Flying) StepFlyer(e, dt);
             else StepWalker(e, dt);
         }
     }
 
-    private void HeartSpawns(Enemy e, float dt)
+    private void Spawner(Enemy e, float dt)
     {
+        var s = e.Def.Spawns!;
         e.SpawnCd -= dt;
         if (e.SpawnCd > 0) return;
-        e.SpawnCd = 6;
-        for (int n = 0; n < 2; n++)
+        e.SpawnCd = s.Every;
+        var d = C.Enemy(s.Enemy);
+        for (int n = 0; n < s.Count; n++)
         {
             float a = Rng.Range(0f, MathF.Tau);
-            SpawnEnemy(EnemyKind.Husk, e.X + MathF.Cos(a) * 1.3f, e.Y + MathF.Sin(a) * 1.3f);
+            SpawnEnemy(d, e.X + MathF.Cos(a) * (e.Def.Radius + 0.3f), e.Y + MathF.Sin(a) * (e.Def.Radius + 0.3f));
         }
         AddEffect(EffectKind.Spawned, e.X, e.Y, 2);
     }
 
     private void StepFlyer(Enemy e, float dt)
     {
-        // Crows hunt carriers in the open, then archer crews.
-        Carrier? prey = NearestCarrier(e, 12, ignoreWalls: true);
+        var prey = e.Def.HuntsCarriers ? NearestCarrier(e, 12, ignoreWalls: true) : null;
         if (prey != null)
         {
-            if (Paths.Dist(e.X, e.Y, prey.X, prey.Y) < 0.5f) { HitCarrier(e, prey); return; }
+            if (Map.Dist(e.X, e.Y, prey.X, prey.Y) < 0.5f) { HitCarrier(e, prey); return; }
             MoveToward(e, prey.X, prey.Y, dt, free: true);
             return;
         }
@@ -248,8 +306,8 @@ public sealed partial class Sim
         float bd = float.MaxValue;
         foreach (var b in Buildings)
         {
-            if (b.Dead || b.Def.IsWall) continue;
-            float d = b.DistanceTo(e.X, e.Y) - (b.Def.IsTower ? 6 : 0);
+            if (b.Dead || b.Def.Wall || b.Def.Road) continue;
+            float d = b.DistanceTo(e.X, e.Y) - (b.Def.Tower != null ? 6 : 0) - (e.Def.Targets == "storage" && b.Def.IsStorage ? 8 : 0);
             if (d < bd) { bd = d; target = b; }
         }
         if (target == null) return;
@@ -263,32 +321,34 @@ public sealed partial class Sim
         var prey = NearestCarrier(e, reach, ignoreWalls: false);
         if (prey != null)
         {
-            if (Paths.Dist(e.X, e.Y, prey.X, prey.Y) < 0.55f + e.Def.Radius) { HitCarrier(e, prey); return; }
+            if (Map.Dist(e.X, e.Y, prey.X, prey.Y) < 0.55f + e.Def.Radius) { HitCarrier(e, prey); return; }
             if (MoveToward(e, prey.X, prey.Y, dt, free: false)) return;
         }
         int tile = Map.Index(Math.Clamp((int)e.X, 0, Map.W - 1), Math.Clamp((int)e.Y, 0, Map.H - 1));
         var on = BuildingOn(tile);
-        if (on != null) { HitBuilding(e, on); return; }          // built over it: break out
-        int next = Paths.Downhill(tile);
+        if (on != null && !on.Def.Road) { HitBuilding(e, on); return; }
+        string group = e.Def.Targets == "storage" ? "storage" : "any";
+        int next = Paths.Downhill(tile, group);
         if (next < 0 && Map.Solid(tile))
         {
             // Spawned or pushed onto water or rock: wade out toward the hall.
-            float dx = Hall.CX - e.X, dy = Hall.CY - e.Y, d = MathF.Max(0.01f, MathF.Sqrt(dx * dx + dy * dy));
-            e.X += dx / d * e.Def.Speed * dt;
-            e.Y += dy / d * e.Def.Speed * dt;
+            var h = HallOrNull;
+            float tx = h?.CX ?? Map.W / 2f, ty = h?.CY ?? Map.H / 2f;
+            float dx = tx - e.X, dy = ty - e.Y, d = MathF.Max(0.01f, MathF.Sqrt(dx * dx + dy * dy));
+            e.X += dx / d * Speed(e) * dt;
+            e.Y += dy / d * Speed(e) * dt;
             return;
         }
         if (next < 0)
         {
             var adj = AdjacentBuilding(tile);
             if (adj != null) { HitBuilding(e, adj); return; }
-            MoveToward(e, Hall.CX, Hall.CY, dt, free: false);
+            if (HallOrNull != null) MoveToward(e, Hall.CX, Hall.CY, dt, free: false);
             return;
         }
         var blocker = BuildingOn(next);
-        if (blocker != null) { HitBuilding(e, blocker); return; }
-        float tx = Map.X(next) + 0.5f + e.OffX, ty = Map.Y(next) + 0.5f + e.OffY;
-        MoveToward(e, tx, ty, dt, free: false);
+        if (blocker != null && !blocker.Def.Road) { HitBuilding(e, blocker); return; }
+        MoveToward(e, Map.X(next) + 0.5f + e.OffX, Map.Y(next) + 0.5f + e.OffY, dt, free: false);
     }
 
     private Building? AdjacentBuilding(int tile)
@@ -298,19 +358,18 @@ public sealed partial class Sim
         for (int dx = -1; dx <= 1; dx++)
         {
             var b = BuildingAt(x + dx, y + dy);
-            if (b != null) return b;
+            if (b != null && !b.Def.Road) return b;
         }
         return null;
     }
 
-    /// <summary>Move toward a point; walkers do not step into buildings or rock. False if blocked.</summary>
     private bool MoveToward(Enemy e, float x, float y, float dt, bool free)
     {
         float dx = x - e.X, dy = y - e.Y;
         float d = MathF.Sqrt(dx * dx + dy * dy);
         if (d < 1e-3f) return true;
         int here = Map.Index(Math.Clamp((int)e.X, 0, Map.W - 1), Math.Clamp((int)e.Y, 0, Map.H - 1));
-        float speed = e.Def.Speed * (!free && Map.Terrain[here] == Terrain.Forest ? 0.75f : 1f);
+        float speed = Speed(e) * (free ? 1f : MathF.Max(0.5f, MathF.Min(1, Map.ResAt(here)?.Speed ?? 1f)));
         float step = MathF.Min(d, speed * dt);
         float nx = e.X + dx / d * step, ny = e.Y + dy / d * step;
         if (!free)
@@ -318,7 +377,9 @@ public sealed partial class Sim
             int tx = (int)nx, ty = (int)ny;
             if (!Map.In(tx, ty)) return false;
             int ti = Map.Index(tx, ty);
-            if (Map.Solid(ti) || Map.BuildingAt[ti] >= 0) return false;
+            if (Map.Solid(ti)) return false;
+            var b = BuildingOn(ti);
+            if (b != null && !b.Def.Road) return false;
         }
         e.Facing = MathF.Atan2(dy, dx);
         e.X = nx;
@@ -334,7 +395,7 @@ public sealed partial class Sim
         foreach (var c in Carriers)
         {
             if (c.Dead || !c.Visible) continue;
-            float d = Paths.Dist(e.X, e.Y, c.X, c.Y);
+            float d = Map.Dist(e.X, e.Y, c.X, c.Y);
             if (d >= bd) continue;
             if (!ignoreWalls && Paths.WallBetween(e.X, e.Y, c.X, c.Y)) continue;
             bd = d;
@@ -349,17 +410,17 @@ public sealed partial class Sim
         e.Facing = MathF.Atan2(c.Y - e.Y, c.X - e.X);
         if (e.AttackCd > 0) return;
         e.AttackCd = e.Def.Interval;
-        c.Hp -= e.Def.Damage;
+        c.Hp -= Hit(e);
         if (c.Hp > 0) return;
         c.Dead = true;
         if (c.State == CarrierState.Returning && c.Goal != null && c.Amount > 0)
-            c.Goal.Incoming[(int)c.Carrying] = Math.Max(0, c.Goal.Incoming[(int)c.Carrying] - c.Amount);
+            c.Goal.Incoming[c.Carrying] = Math.Max(0, c.Goal.Incoming[c.Carrying] - c.Amount);
         c.Amount = 0;
         if (c.Job != null) CancelJob(c);
         Settlers--;
-        Score.SettlersLost++;
+        Stat("settlersLost");
         AddEffect(EffectKind.CarrierDied, c.X, c.Y);
-        AddAlert("killed", $"A carrier was killed by a {e.Def.Name.ToLower()}", c.X, c.Y, Severity.Danger);
+        AddAlert("killed", $"A {(c.IsCart ? "cart" : "carrier")} was killed by a {e.Def.Name.ToLower()}", c.X, c.Y, Severity.Danger);
     }
 
     private void HitBuilding(Enemy e, Building b)
@@ -368,10 +429,28 @@ public sealed partial class Sim
         e.Facing = MathF.Atan2(b.CY - e.Y, b.CX - e.X);
         if (e.AttackCd > 0) return;
         e.AttackCd = e.Def.Interval;
-        float dmg = e.Def.Damage * (b.Def.IsWall ? e.Def.WallMultiplier : 1);
-        b.Hp -= dmg;
+        b.Hp -= Hit(e) * (b.Def.Wall ? e.Def.WallMultiplier : 1);
         b.DamagedAt = Time;
-        if (!b.Def.IsWall) AddAlert("attack" + b.Id, $"{b.Def.Name} is under attack", b.CX, b.CY, Severity.Warning);
+        if (e.Def.Eats > 0 && b.Def.IsStorage) Eat(e, b);
+        if (!b.Def.Wall) AddAlert("attack" + b.Id, $"{b.Def.Name} is under attack", b.CX, b.CY, Severity.Warning);
         if (b.Hp <= 0) Destroyed(b);
+    }
+
+    /// <summary>Gnawers take goods from the store they are chewing, most plentiful first.</summary>
+    private void Eat(Enemy e, Building b)
+    {
+        int left = e.Def.Eats;
+        while (left > 0)
+        {
+            int best = -1;
+            for (int g = 0; g < GoodCount; g++)
+                if (b.Available(g) > 0 && (best < 0 || b.Stock[g] > b.Stock[best])) best = g;
+            if (best < 0) return;
+            int take = Math.Min(left, b.Available(best));
+            b.Stock[best] -= take;
+            left -= take;
+            Stat("eaten", take);
+        }
+        AddAlert("eat" + b.Id, $"{e.Def.Name}s are eating the {b.Def.Name.ToLower()}'s stores!", b.CX, b.CY, Severity.Danger);
     }
 }
