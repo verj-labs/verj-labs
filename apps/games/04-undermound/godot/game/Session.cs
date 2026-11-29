@@ -110,6 +110,8 @@ public static class Settings
     public static bool Fullscreen;
     public static bool Autosave = true;
     public static bool Tips = true;
+    /// <summary>New colonies get half-length seasons (a 36-minute year).</summary>
+    public static bool ShortYears;
 
     public static void Load()
     {
@@ -122,6 +124,7 @@ public static class Settings
             Fullscreen = (bool)cfg.GetValue("video", "fullscreen", Fullscreen);
             Autosave = (bool)cfg.GetValue("game", "autosave", Autosave);
             Tips = (bool)cfg.GetValue("game", "tips", Tips);
+            ShortYears = (bool)cfg.GetValue("game", "short_years", ShortYears);
         }
         Apply();
     }
@@ -135,6 +138,7 @@ public static class Settings
         cfg.SetValue("video", "fullscreen", Fullscreen);
         cfg.SetValue("game", "autosave", Autosave);
         cfg.SetValue("game", "tips", Tips);
+        cfg.SetValue("game", "short_years", ShortYears);
         cfg.Save(Path);
     }
 

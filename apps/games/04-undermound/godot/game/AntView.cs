@@ -159,7 +159,8 @@ void fragment() {
             if (!_curr.ContainsKey(id)) _prev.Remove(id);
         UpdateBrood(w);
         _queen.Transform = QueenTransform(w);
-        _queen.Visible = _sim.QueenAlive && _sim.QueenCell > w.Width;
+        _queen.Visible = _sim.QueenAlive && _sim.QueenCell > w.Width && _sim.Founding == FoundingStage.None;
+        UpdateShedWings(w);
         TickSpiders();
     }
 
@@ -178,7 +179,7 @@ void fragment() {
             var cur = _curr.TryGetValue(a.Id, out var c) ? c : Transform3D.Identity;
             var t = _prev.TryGetValue(a.Id, out var p) ? p.InterpolateWith(cur, alpha) : cur;
             bool walking = a.Moving || a.Job is AntJob.Digging or AntJob.Fighting || a.Grabbed;
-            var custom = new Color(walking ? 1f : 0.15f, a.Id * 1.7f % 6.28f, a.Job == AntJob.Flying ? 1f : 0f, 0);
+            var custom = new Color(walking ? 1f : 0.15f, a.Id * 1.7f % 6.28f, a.Job is AntJob.Flying or AntJob.Landing ? 1f : 0f, 0);
             var mm = a.Caste switch { Caste.Soldier => _soldiers.Multimesh, Caste.Alate => _alates.Multimesh, _ => _workers.Multimesh };
             int k = a.Caste switch { Caste.Soldier => soldiers++, Caste.Alate => alates++, _ => workers++ };
             mm.SetInstanceTransform(k, t);
@@ -204,7 +205,7 @@ void fragment() {
 
     private Transform3D AntTransform(World w, Ant a)
     {
-        if (a.Job == AntJob.Flying) return FlyingTransform(w, a);
+        if (a.Job is AntJob.Flying or AntJob.Landing) return FlyingTransform(w, a);
         if (a.Grabbed) return HeldTransform(w, a);
         var from = Spot(w, a, a.Cell);
         var pos = a.Moving ? from.Lerp(Spot(w, a, a.Next), a.T) : from;
@@ -226,6 +227,7 @@ void fragment() {
         float pitch = fy == 0 || fx == 0 ? 0 : Mathf.Pi / 4 * -Mathf.Sign(fy);
         var basis = new Basis(Vector3.Up, s < 0 ? Mathf.Pi : 0) * new Basis(Vector3.Back, pitch);
         if (a.Caste == Caste.Alate) basis = basis.Scaled(new Vector3(1.3f, 1.3f, 1.3f));
+        if (_sim.IsFounder(a)) basis = basis.Scaled(new Vector3(1.45f, 1.35f, 1.4f));   // the founding queen
         return new Transform3D(basis, pos);
     }
 
@@ -357,6 +359,54 @@ void fragment() {
     }
 
     /// <summary>The spider meshes, for the surface view to draw a dead spider as food.</summary>
+    private MeshInstance3D? _wingsLeft, _wingsRight;
+    private FoundingStage _seenFounding;
+    private float _wingsShedAt = -1;
+
+    /// <summary>When the founding queen lands, the wings she breaks off lie on the ground for a while.</summary>
+    private void UpdateShedWings(World w)
+    {
+        if (_seenFounding == FoundingStage.Landing && _sim.Founding == FoundingStage.Digging)
+        {
+            var f = _sim.FindAnt(_sim.FounderId);
+            if (f != null)
+            {
+                var mat = new StandardMaterial3D
+                {
+                    AlbedoColor = new Color(0.85f, 0.88f, 0.95f, 0.55f),
+                    Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                    Roughness = 0.1f,
+                    CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+                };
+                var at = Spot(w, f, f.Cell);
+                _wingsLeft = Wing(mat, at + new Vector3(-0.5f, 0.03f, 0.25f), 0.4f);
+                _wingsRight = Wing(mat, at + new Vector3(0.45f, 0.03f, -0.15f), -0.7f);
+                _wingsShedAt = _sim.Time;
+            }
+        }
+        _seenFounding = _sim.Founding;
+        if (_wingsShedAt >= 0 && _sim.Time - _wingsShedAt > 240)
+        {
+            _wingsLeft?.QueueFree(); _wingsRight?.QueueFree();
+            _wingsLeft = _wingsRight = null;
+            _wingsShedAt = -1;
+        }
+    }
+
+    private MeshInstance3D Wing(Material mat, Vector3 pos, float yaw)
+    {
+        var m = new MeshInstance3D
+        {
+            Mesh = new PlaneMesh { Size = new Vector2(0.75f, 0.24f) },
+            MaterialOverride = mat,
+            Position = pos,
+            RotationDegrees = new Vector3(0, Mathf.RadToDeg(yaw), 4),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        AddChild(m);
+        return m;
+    }
+
     /// <summary>Where an ant is drawn this tick, or null if it is gone.</summary>
     public Vector3? AntPosition(int id) => _curr.TryGetValue(id, out var t) ? t.Origin : null;
 

@@ -180,8 +180,10 @@ public sealed partial class Sim
         // A founding queen's first brood are all small workers; so is a very young colony's.
         if (Founding != FoundingStage.None || Ants.Count < 10) return Caste.Worker;
         bool alateSeason = Season == Season.Summer && SeasonProgress < 0.75f;
+        // A queen egg costs three times as much, and she lays it only with that much to spare above
+        // her reserve (checked in LayEggs), so a well-fed colony raises queens, whatever its granary size.
         if (alateSeason && Ants.Count >= SimConfig.AlateMinColony && Alates + AlateBrood < SimConfig.MaxAlates
-            && Food >= FoodCapacity * 0.4f && _rng.Chance(SimConfig.AlateChance))
+            && _rng.Chance(SimConfig.AlateChance))
             return Caste.Alate;
         return _rng.Chance(Priorities.Soldiers) ? Caste.Soldier : Caste.Worker;
     }

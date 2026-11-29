@@ -18,11 +18,30 @@ The vision: [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md). Decisions: [`docs/DECI
 Built in **Godot 4.7 with C#** (.NET 8). The simulation (`godot/core/`) is plain C# with no Godot
 types, so it can move to Unity later; the 3D view is in `godot/game/`.
 
-## Status: 0.3.0-beta
+## Status: 0.4.0-beta
 
-**Playable from start to finish:** title screen, tutorial, a full year, the year report, and following a
-daughter queen into a new garden, with saves, settings and a lineage that grows across colonies.
-Builds for Windows and Linux.
+**Playable from start to finish:** a new colony begins with its founding queen landing in the garden;
+a field journal sets the next goal at every moment; a storm and a windfall shape each year; the year
+ends with the nuptial flight and the choice to follow a daughter, who lands in a new garden and starts
+again. Saves, settings, a field-guide interface and builds for Windows and Linux.
+
+### The hook and the loop (0.4)
+- [x] **Founding:** a winged queen comes down in the garden, breaks off her wings (they stay on the
+      ground), digs a small chamber alone, seals herself in and raises a first clutch of 8 workers on
+      her own reserves. About three and a half minutes; the camera follows her down. Every new colony
+      and every daughter starts this way, so the lineage loop closes on the opening.
+- [x] **Field journal (J):** 15 milestones in the order a colony reaches them. The next one is always
+      on screen with its progress ("Next: A granary, 12/20 store cells"); reaching one plays a chime.
+      The journal also shows how close this year is to earning each daughter trait.
+- [x] **A storm and a windfall each year:** the storm is announced a minute ahead (heavy rain, a real
+      test of the drainage); the windfall is a 260-food picnic crumb far from the nest, worth a trail.
+- [x] **Feel:** dust puffs where cells are dug, thunder, a fanfare when the colony is born.
+- [x] **Field-guide interface:** paper panels and ink, IM Fell English headings, handwritten field
+      notes, a specimen plate on the title screen.
+- [x] **Short years** option (36 minutes) for a first try; tutorial rewritten around the founding.
+- [x] **Balance:** founded colonies raise winged queens in their first year (5 of 6 test gardens);
+      queen eggs need food to spare instead of a 40%-full store, so big granaries are no longer
+      a handicap; flooded nurseries no longer stop laying; floods drain faster.
 
 ### The colony (0.1–0.2)
 - [x] Dig tunnels by painting; ants dig, carry soil up and build a mound
@@ -53,6 +72,9 @@ Builds for Windows and Linux.
 
 | | |
 |---|---|
+| ![The founding queen lands](docs/screenshots/f01-landing.jpg) | ![Her wings on the ground](docs/screenshots/f02-wings.jpg) |
+| ![Sealed in with her first eggs](docs/screenshots/f04-sealed.jpg) | ![The field journal](docs/screenshots/f06-journal.jpg) |
+| ![A storm is coming](docs/screenshots/f07-storm.jpg) | ![A windfall](docs/screenshots/f08-windfall.jpg) |
 | ![Title](docs/screenshots/01-title.jpg) | ![Tutorial](docs/screenshots/19-tutorial.jpg) |
 | ![Daughters](docs/screenshots/14-daughters.jpg) | ![Lineage](docs/screenshots/15-lineage.jpg) |
 | ![Look tool](docs/screenshots/18-inspector.jpg) | ![Pause](docs/screenshots/16-pause.jpg) |
@@ -84,6 +106,7 @@ godot --path .                   # or open project.godot in the Godot editor and
 | Right drag, WASD | Move the camera |
 | Mouse wheel | Zoom toward the pointer |
 | F, Q | Follow the picked ant; find the queen |
+| J | Field journal |
 | R | Rain now |
 | T | Show or hide scent trails |
 | Space, `+`, `-` | Pause and speed (1×, 2×, 4×) |
@@ -95,12 +118,13 @@ Trail, Avoid and Cancel work on the surface (above the ground line); the other t
 ## Tools
 
 ```bash
-./tools/test.sh                 # 47 core tests, no engine needed (./tools/test.sh save: only "save" tests)
-./tools/balance.sh [years] [seeds]   # play whole years headless, season by season, two player profiles
+./tools/test.sh                 # 52 core tests, no engine needed (./tools/test.sh save: only "save" tests)
+./tools/balance.sh [years] [seeds] [profile]   # whole years headless: idle, good nest, founding
 ./tools/balance.sh trace good 4 74   # every 30 s of one colony: jobs, food, water, weather
 ./tools/flow_check.sh           # click through the real game: new, pause, save, title, continue,
                                 # a year, a daughter, the tutorial (own save files) -> FLOW OK
 ./tools/screenshots.sh out/ [n] # a scripted year: 19 PNGs (xvfb on Linux); n = stop after n shots
+./tools/screenshots.sh out/ 99 founding   # the opening: the founding queen, journal, storm, windfall
 ./tools/export.sh [windows|linux|all]   # builds/ and zips (needs the 4.7 .NET export templates)
 python3 tools/make_icon.py      # redraw godot/icon.png
 ```

@@ -17,10 +17,11 @@ public partial class Hud : CanvasLayer
     public event Action? RainPicked;
     public event Action? ScentToggled;
     public event Action? MenuPressed;
+    public event Action? JournalPressed;
 
     private Label _season = null!, _colony = null!, _brood = null!, _food = null!, _weather = null!, _queen = null!;
     private ProgressBar _foodBar = null!;
-    private Label _log = null!, _hint = null!, _banner = null!;
+    private Label _log = null!, _hint = null!, _banner = null!, _goal = null!;
     private PanelContainer _info = null!, _prio = null!, _bar = null!, _logBox = null!, _bannerBox = null!, _modal = null!;
     private VBoxContainer _modalBody = null!;
     private readonly Button[] _tools = new Button[7];
@@ -29,16 +30,17 @@ public partial class Hud : CanvasLayer
     private Priorities? _priorities;
     private StyleBoxFlat _bannerStyle = null!;
 
-    internal static readonly Color Panel = new(0.09f, 0.065f, 0.045f, 0.84f);
-    internal static readonly Color Cream = new(0.96f, 0.91f, 0.80f);
-    internal static readonly Color Amber = new(1f, 0.74f, 0.3f);
-    internal static readonly Color Danger = new(1f, 0.42f, 0.35f);
+    // The field-guide palette (see FieldGuide): ink on paper with a rust accent.
+    internal static readonly Color Panel = FieldGuide.Paper;
+    internal static readonly Color Ink = FieldGuide.Ink;
+    internal static readonly Color Accent = FieldGuide.Rust;
+    internal static readonly Color Danger = FieldGuide.Blood;
 
     public bool ModalOpen => _modal.Visible;
 
     public override void _Ready()
     {
-        var theme = new Theme { DefaultFontSize = 16 };
+        var theme = FieldGuide.Theme();
         var root = new Control { Theme = theme, MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(root);
@@ -49,6 +51,9 @@ public partial class Hud : CanvasLayer
         _logBox.CustomMinimumSize = new Vector2(430, 0);
         root.AddChild(_logBox);
         _log = Text(_logBox);
+        _log.AddThemeFontOverride("font", FieldGuide.Hand);
+        _log.AddThemeFontSizeOverride("font_size", 20);
+        _log.AddThemeConstantOverride("line_spacing", -3);
         _log.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _log.CustomMinimumSize = new Vector2(404, 0);
         BuildBar(root);
@@ -68,9 +73,10 @@ public partial class Hud : CanvasLayer
         var col = new VBoxContainer();
         col.AddThemeConstantOverride("separation", 3);
         _info.AddChild(col);
-        var title = new Label { Text = "UNDERMOUND" };
-        title.AddThemeColorOverride("font_color", Amber);
-        title.AddThemeFontSizeOverride("font_size", 22);
+        var title = new Label { Text = "Undermound" };
+        title.AddThemeColorOverride("font_color", Accent);
+        title.AddThemeFontOverride("font", FieldGuide.Heading);
+        title.AddThemeFontSizeOverride("font_size", 28);
         col.AddChild(title);
         _season = Text(col);
         _colony = Text(col);
@@ -80,11 +86,17 @@ public partial class Hud : CanvasLayer
         _food = Text(foodRow);
         _food.CustomMinimumSize = new Vector2(120, 0);
         _foodBar = new ProgressBar { ShowPercentage = false, CustomMinimumSize = new Vector2(150, 14), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
-        _foodBar.AddThemeStyleboxOverride("background", Flat(new Color(0.2f, 0.14f, 0.09f), 4));
-        _foodBar.AddThemeStyleboxOverride("fill", Flat(new Color(0.85f, 0.62f, 0.25f), 4));
+        _foodBar.AddThemeStyleboxOverride("background", Flat(FieldGuide.PaperDark, 4));
+        _foodBar.AddThemeStyleboxOverride("fill", Flat(new Color(0.74f, 0.47f, 0.17f), 4));
         foodRow.AddChild(_foodBar);
         _weather = Text(col);
         _queen = Text(col);
+        col.AddChild(new HSeparator());
+        _goal = Text(col);
+        _goal.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _goal.CustomMinimumSize = new Vector2(270, 0);
+        _goal.AddThemeColorOverride("font_color", Accent);
+        _goal.AddThemeFontSizeOverride("font_size", 15);
     }
 
     private void BuildPriorities(Control root)
@@ -93,16 +105,18 @@ public partial class Hud : CanvasLayer
         root.AddChild(_prio);
         var col = new VBoxContainer();
         _prio.AddChild(col);
-        var head = new Label { Text = "WORKERS" };
-        head.AddThemeColorOverride("font_color", Amber);
-        head.AddThemeFontSizeOverride("font_size", 14);
+        var head = new Label { Text = "Workers" };
+        head.AddThemeColorOverride("font_color", Accent);
+        head.AddThemeFontOverride("font", FieldGuide.HeadingItalic);
+        head.AddThemeFontSizeOverride("font_size", 17);
         col.AddChild(head);
         _dig = Slider(col, "Dig", 1, v => { if (_priorities != null) _priorities.Dig = v; });
         _forage = Slider(col, "Forage", 1, v => { if (_priorities != null) _priorities.Forage = v; });
         _nurse = Slider(col, "Nurse", 1, v => { if (_priorities != null) _priorities.Nurse = v; });
-        var head2 = new Label { Text = "NEW BROOD" };
-        head2.AddThemeColorOverride("font_color", Amber);
-        head2.AddThemeFontSizeOverride("font_size", 14);
+        var head2 = new Label { Text = "New brood" };
+        head2.AddThemeColorOverride("font_color", Accent);
+        head2.AddThemeFontOverride("font", FieldGuide.HeadingItalic);
+        head2.AddThemeFontSizeOverride("font_size", 17);
         col.AddChild(head2);
         _soldiers = Slider(col, "Soldiers", 0.4f, v => { if (_priorities != null) _priorities.Soldiers = v; });
     }
@@ -147,9 +161,12 @@ public partial class Hud : CanvasLayer
             row.AddChild(_speeds[k]);
         }
         row.AddChild(new VSeparator());
+        row.AddChild(MakeButton("J Journal", () => JournalPressed?.Invoke()));
         row.AddChild(MakeButton("Esc Menu", () => MenuPressed?.Invoke()));
         _hint = new Label { Text = "Left drag: use tool (Shift erases)   Right drag / WASD: move   Wheel: zoom   [ ]: brush   F: follow   Q: queen" };
-        _hint.AddThemeColorOverride("font_color", new Color(Cream, 0.7f));
+        _hint.AddThemeColorOverride("font_color", new Color(1f, 0.97f, 0.9f, 0.9f));
+        _hint.AddThemeColorOverride("font_outline_color", new Color(0.1f, 0.07f, 0.04f, 0.8f));
+        _hint.AddThemeConstantOverride("outline_size", 4);
         _hint.AddThemeFontSizeOverride("font_size", 13);
         root.AddChild(_hint);
     }
@@ -164,16 +181,16 @@ public partial class Hud : CanvasLayer
         root.AddChild(_bannerBox);
         _banner = new Label();
         _banner.AddThemeColorOverride("font_color", Colors.White);
-        _banner.AddThemeFontSizeOverride("font_size", 20);
+        _banner.AddThemeFontOverride("font", FieldGuide.Heading);
+        _banner.AddThemeFontSizeOverride("font_size", 23);
         _bannerBox.AddChild(_banner);
     }
 
     private void BuildModal(Control root)
     {
         _modal = new PanelContainer { Visible = false, CustomMinimumSize = new Vector2(560, 0) };
-        var style = Flat(new Color(0.08f, 0.055f, 0.035f, 0.95f), 14);
-        style.BorderColor = new Color(0.75f, 0.52f, 0.25f);
-        style.BorderWidthTop = style.BorderWidthBottom = style.BorderWidthLeft = style.BorderWidthRight = 2;
+        var style = FieldGuide.Box(FieldGuide.PaperSolid, 4, 2, FieldGuide.Rule);
+        style.ShadowSize = 18;
         style.ContentMarginLeft = style.ContentMarginRight = 34;
         style.ContentMarginTop = style.ContentMarginBottom = 26;
         _modal.AddThemeStyleboxOverride("panel", style);
@@ -192,10 +209,8 @@ public partial class Hud : CanvasLayer
 
     internal static PanelContainer Box()
     {
-        var style = Flat(Panel, 10);
+        var style = FieldGuide.Box(Panel, 6);
         style.ContentMarginLeft = 14; style.ContentMarginRight = 14; style.ContentMarginTop = 10; style.ContentMarginBottom = 10;
-        style.BorderColor = new Color(0.55f, 0.38f, 0.2f, 0.7f);
-        style.BorderWidthBottom = style.BorderWidthTop = style.BorderWidthLeft = style.BorderWidthRight = 1;
         var p = new PanelContainer();
         p.AddThemeStyleboxOverride("panel", style);
         return p;
@@ -204,7 +219,7 @@ public partial class Hud : CanvasLayer
     internal static Label Text(Control parent)
     {
         var l = new Label();
-        l.AddThemeColorOverride("font_color", Cream);
+        l.AddThemeColorOverride("font_color", Ink);
         parent.AddChild(l);
         return l;
     }
@@ -212,14 +227,17 @@ public partial class Hud : CanvasLayer
     internal static Button MakeButton(string text, Action onPress)
     {
         var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None };
-        var normal = Flat(new Color(0.22f, 0.15f, 0.09f), 6);
+        var normal = Flat(FieldGuide.PaperDark, 5);
+        normal.BorderColor = new Color(FieldGuide.Rule, 0.8f);
+        normal.BorderWidthTop = normal.BorderWidthBottom = normal.BorderWidthLeft = normal.BorderWidthRight = 1;
         normal.ContentMarginLeft = 10; normal.ContentMarginRight = 10; normal.ContentMarginTop = 6; normal.ContentMarginBottom = 6;
         var hover = (StyleBoxFlat)normal.Duplicate();
-        hover.BgColor = new Color(0.32f, 0.22f, 0.12f);
+        hover.BgColor = FieldGuide.PaperDeep;
         b.AddThemeStyleboxOverride("normal", normal);
         b.AddThemeStyleboxOverride("hover", hover);
         b.AddThemeStyleboxOverride("pressed", hover);
-        b.AddThemeColorOverride("font_color", Cream);
+        b.AddThemeColorOverride("font_color", Ink);
+        b.AddThemeColorOverride("font_hover_color", Accent);
         b.Pressed += onPress;
         return b;
     }
@@ -262,10 +280,10 @@ public partial class Hud : CanvasLayer
 
     private static Color SeasonColour(Season s) => s switch
     {
-        Season.Spring => new Color(0.6f, 0.9f, 0.5f),
-        Season.Summer => new Color(1f, 0.85f, 0.35f),
-        Season.Autumn => new Color(1f, 0.6f, 0.3f),
-        _ => new Color(0.7f, 0.85f, 1f),
+        Season.Spring => FieldGuide.Leaf,
+        Season.Summer => new Color(0.6f, 0.44f, 0.04f),
+        Season.Autumn => FieldGuide.Rust,
+        _ => new Color(0.2f, 0.36f, 0.56f),
     };
 
     public void Show(Sim sim, Tool tool, int speed, int brush)
@@ -273,9 +291,11 @@ public partial class Hud : CanvasLayer
         Place();
         _season.Text = $"{sim.Season}, year {sim.Year}    {sim.SurfaceTemp:0}°C    day {sim.Day + 1:0}";
         _season.AddThemeColorOverride("font_color", SeasonColour(sim.Season));
-        _colony.Text = $"Workers {sim.Workers}   Soldiers {sim.Soldiers}"
-                       + (sim.Alates > 0 ? $"   Winged queens {sim.Alates}" : "")
-                       + (sim.QueensFlown > 0 ? $"   Flown {sim.QueensFlown}" : "");
+        _colony.Text = sim.Founding != FoundingStage.None
+            ? "The founding queen, alone"
+            : $"Workers {sim.Workers}   Soldiers {sim.Soldiers}"
+              + (sim.Alates > 0 ? $"   Winged queens {sim.Alates}" : "")
+              + (sim.QueensFlown > 0 ? $"   Flown {sim.QueensFlown}" : "");
         _brood.Text = $"Eggs {sim.Eggs}   Larvae {sim.Larvae}   Care {sim.NurseCare * 100:0}%";
         _food.Text = $"Food {sim.Food:0}/{sim.FoodCapacity:0}";
         _foodBar.MaxValue = sim.FoodCapacity;
@@ -286,9 +306,17 @@ public partial class Hud : CanvasLayer
             : sim.Season == Season.Winter ? "Frozen ground. No foraging."
             : $"Rain in {(int)sim.RainIn / 60}:{(int)sim.RainIn % 60:00}";
         _weather.AddThemeColorOverride("font_color", sim.Raining || sim.Melting || sim.RainIn < SimConfig.RainWarningSeconds
-            ? new Color(0.6f, 0.8f, 1f) : Cream);
-        _queen.Text = !sim.QueenAlive ? "The queen is dead" : sim.QueenInDanger ? "Queen in danger!" : "Queen safe";
-        _queen.AddThemeColorOverride("font_color", !sim.QueenAlive || sim.QueenInDanger ? Danger : new Color(Cream, 0.75f));
+            ? new Color(0.17f, 0.36f, 0.6f) : Ink);
+        _queen.Text = !sim.QueenAlive ? "The queen is dead"
+            : sim.Founding == FoundingStage.Landing ? "The queen is landing"
+            : sim.Founding == FoundingStage.Digging ? "The queen is digging her chamber"
+            : sim.Founding == FoundingStage.Sealed ? "Sealed in, raising her first brood"
+            : sim.QueenInDanger ? "Queen in danger!" : "Queen safe";
+        var next = Journal.Next(sim);
+        string progress = next?.Progress?.Invoke(sim) ?? "";
+        _goal.Text = next == null ? "Journal complete. Raise daughters and follow one to a new garden."
+            : $"Next: {next.Title}\n{next.Goal}" + (progress.Length > 0 ? $"  ({progress})" : "");
+        _queen.AddThemeColorOverride("font_color", !sim.QueenAlive || sim.QueenInDanger ? Danger : FieldGuide.InkFaded);
 
         var lines = new System.Text.StringBuilder();
         int from = Math.Max(0, sim.Log.Count - 4);
@@ -306,8 +334,16 @@ public partial class Hud : CanvasLayer
     {
         string? text = null;
         var colour = new Color(0.55f, 0.1f, 0.08f, 0.9f);
-        if (sim.QueenAlive && sim.QueenInDanger) text = "The queen is in danger!";
+        var blue = new Color(0.1f, 0.3f, 0.55f, 0.9f);
+        var gold = new Color(0.55f, 0.38f, 0.08f, 0.9f);
+        if (sim.QueenAlive && sim.QueenInDanger && sim.Founding == FoundingStage.None) text = "The queen is in danger!";
         else if (sim.SpiderAbout) text = "Wolf spider at the nest!";
+        else if (sim.StormComing) { text = $"A storm is coming in {sim.StormIn:0} s!"; colour = blue; }
+        else if (sim.InStorm) { text = "Storm! Water is pouring in."; colour = blue; }
+        else if (sim.Founding == FoundingStage.Landing) { text = "A young queen comes down in your garden"; colour = gold; }
+        else if (sim.Founding == FoundingStage.Digging) { text = "She digs her chamber alone"; colour = gold; }
+        else if (sim.Founding == FoundingStage.Sealed) { text = "Sealed in, she raises her first brood"; colour = gold; }
+        else if (sim.WindfallNews) { text = "Windfall! A picnic crumb fell far out in the garden"; colour = gold; }
         else if (sim.FlightUnderway) { text = "Nuptial flight! The winged queens are leaving."; colour = new Color(0.55f, 0.38f, 0.08f, 0.9f); }
         else if (sim.Melting) { text = "Spring meltwater is flooding in!"; colour = new Color(0.1f, 0.3f, 0.55f, 0.9f); }
         _bannerBox.Visible = text != null && !_modal.Visible;
@@ -318,5 +354,5 @@ public partial class Hud : CanvasLayer
     }
 
     private static void Highlight(Button b, bool on) =>
-        b.AddThemeColorOverride("font_color", on ? Amber : Cream);
+        b.AddThemeColorOverride("font_color", on ? Accent : Ink);
 }

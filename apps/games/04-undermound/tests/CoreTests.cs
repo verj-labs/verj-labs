@@ -728,7 +728,7 @@ public static class CoreTests
         Check(lin.TraitOrder[id].Count == 3 && lin.TraitOrder[id][0] == Trait.Hardy && !lin.TraitOrder[id].Contains(Trait.Swift),
             "the newest three traits are kept");
         Check(lin.Find(rec.Id)!.Fate.Contains("daughter"), "the mother's fate records the daughter");
-        Check(sim.LineageId == id && sim.Ants.Count == SimConfig.StartWorkers, "a fresh colony linked to its record");
+        Check(sim.LineageId == id && sim.Founding == FoundingStage.Landing && sim.Ants.Count == 1, "a founding queen in a new garden, linked to her record");
     }
 
     private static void LineageJson()

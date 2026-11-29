@@ -15,6 +15,8 @@ public partial class Sfx : Node
     private AudioStreamPlayer _ambient = null!, _wind = null!, _rain = null!;
     private AudioStreamPlayer[] _dig = null!;
     private AudioStreamPlayer _chime = null!, _alarm = null!, _bell = null!, _flight = null!;
+    private AudioStreamPlayer _journal = null!, _born = null!, _thunder = null!;
+    private bool _lastStorm;
     private AudioStreamWav _digSound = null!;
     private int _digIndex, _lastDug, _lastHatched, _lastFlown;
     private bool _lastSpider;
@@ -34,6 +36,9 @@ public partial class Sfx : Node
         _flight = Player(Tones(new[] { 523f, 659f, 784f, 1047f, 1319f }, 0.1f, 0.9f), -10);
         _alarm = Player(Tones(new[] { 1400f, 1100f, 1400f, 1100f }, 0.07f, 0.12f), -12);
         _bell = Player(Tones(new[] { 392f, 523f }, 0.35f, 1.6f), -12);
+        _journal = Player(Tones(new[] { 659f, 880f, 1319f }, 0.09f, 0.9f), -13);
+        _born = Player(Tones(new[] { 392f, 494f, 587f, 784f, 988f }, 0.16f, 1.6f), -9);
+        _thunder = Player(Thunder(), -6);
     }
 
     public void Update(Sim sim, double delta)
@@ -62,7 +67,15 @@ public partial class Sfx : Node
         _lastSpider = spider;
         if (sim.Season != _lastSeason) _bell.Play();
         _lastSeason = sim.Season;
+        if (sim.InStorm && !_lastStorm) _thunder.Play();
+        _lastStorm = sim.InStorm;
     }
+
+    /// <summary>A journal milestone reached.</summary>
+    public void Milestone() => _journal.Play();
+
+    /// <summary>The first workers hatch: the colony is born.</summary>
+    public void Born() => _born.Play();
 
     private static void Fade(AudioStreamPlayer p, float target, float dt) =>
         p.VolumeDb = Mathf.MoveToward(p.VolumeDb, target, dt * 20);
@@ -161,6 +174,23 @@ public partial class Sfx : Node
         }
         Smooth(s);
         return Wav(s, true);
+    }
+
+    /// <summary>A long, low rumble that rolls in and dies away.</summary>
+    private AudioStreamWav Thunder()
+    {
+        int n = Rate * 4;
+        var s = new float[n];
+        float lp = 0, lp2 = 0;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)Rate;
+            lp += ((float)_rng.NextDouble() * 2 - 1 - lp) * 0.05f;
+            lp2 += (lp - lp2) * 0.08f;
+            float env = MathF.Min(1, t * 6) * MathF.Exp(-t * 0.9f) * (0.75f + 0.25f * MathF.Sin(t * 9));
+            s[i] = lp2 * env * 5f;
+        }
+        return Wav(s, false);
     }
 
     private AudioStreamWav Crunch()

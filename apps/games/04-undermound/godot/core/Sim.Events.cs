@@ -19,6 +19,10 @@ public sealed partial class Sim
     private float _stormAt = -1, _windfallAt = -1;
     private bool _stormWarned;
 
+    /// <summary>When this year's storm and windfall are due (negative once they have happened).</summary>
+    public float NextStormAt => _stormAt;
+    public float NextWindfallAt => _windfallAt;
+
     public bool StormComing => _stormWarned && _stormAt > 0 && !Raining;
     public float StormIn => StormComing ? MathF.Max(0, _stormAt - Time) : -1;
     public bool InStorm => Raining && RainIntensity > 1.01f;

@@ -86,9 +86,9 @@ public sealed class Tutorial
     public int Index => _sim.TutorialStep;
 
     /// <summary>Begin the tutorial on a fresh colony: hold the rain and the spider back.</summary>
-    public static Sim NewColony(int seed)
+    public static Sim NewColony(int seed, float seasonLength = SimConfig.SeasonSeconds)
     {
-        var sim = Sim.CreateFounding(seed);
+        var sim = Sim.CreateFounding(seed, seasonLength);
         sim.ColonyName = "The first colony";
         sim.TutorialStep = 0;
         HoldThreats(sim);

@@ -160,12 +160,13 @@ public sealed class Lineage
         return $"{Names[rng.Range(0, Names.Length)]} {used.Count + 1}";
     }
 
-    /// <summary>Follow a daughter: record the mother's fate and make the daughter's colony in a new garden.</summary>
-    public (Sim Sim, int Id) Follow(int motherId, Daughter d, int seed)
+    /// <summary>Follow a daughter: record the mother's fate and start the daughter's colony in a new garden.</summary>
+    public (Sim Sim, int Id) Follow(int motherId, Daughter d, int seed, float seasonLength = SimConfig.SeasonSeconds)
     {
         var mother = Find(motherId);
         var order = Inherit(TraitOrder.TryGetValue(motherId, out var o) ? o : new List<Trait>(), d.NewTrait);
-        var sim = Sim.CreateDefault(seed);
+        // She lands in a new garden and founds her colony, as her mother once did.
+        var sim = Sim.CreateFounding(seed, seasonLength);
         sim.Generation = (mother?.Generation ?? 0) + 1;
         sim.ColonyName = d.Name;
         sim.Traits = d.Traits;

@@ -34,13 +34,14 @@ public partial class Hud
         }
         _modal.CustomMinimumSize = new Vector2(width, 0);
         var t = new Label { Text = title, HorizontalAlignment = HorizontalAlignment.Center };
-        t.AddThemeColorOverride("font_color", titleColour ?? Amber);
-        t.AddThemeFontSizeOverride("font_size", 34);
+        t.AddThemeColorOverride("font_color", titleColour ?? Accent);
+        t.AddThemeFontOverride("font", FieldGuide.Heading);
+        t.AddThemeFontSizeOverride("font_size", 40);
         _modalBody.AddChild(t);
         if (!string.IsNullOrEmpty(body))
         {
             var b = new Label { Text = body, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(width - 70, 0) };
-            b.AddThemeColorOverride("font_color", Cream);
+            b.AddThemeColorOverride("font_color", Ink);
             b.AddThemeFontSizeOverride("font_size", 17);
             _modalBody.AddChild(b);
         }
@@ -99,9 +100,9 @@ public partial class Hud
     public static CheckButton CheckRow(Control parent, string name, bool value, Action<bool> changed)
     {
         var c = new CheckButton { Text = name, ButtonPressed = value, FocusMode = Control.FocusModeEnum.None };
-        c.AddThemeColorOverride("font_color", Cream);
-        c.AddThemeColorOverride("font_pressed_color", Cream);
-        c.AddThemeColorOverride("font_hover_color", Amber);
+        c.AddThemeColorOverride("font_color", Ink);
+        c.AddThemeColorOverride("font_pressed_color", Ink);
+        c.AddThemeColorOverride("font_hover_color", Accent);
         c.Toggled += on => changed(on);
         parent.AddChild(c);
         return c;
@@ -141,10 +142,11 @@ public partial class Hud
         _guideBox.AddChild(col);
         _guideStep = Text(col);
         _guideStep.AddThemeFontSizeOverride("font_size", 13);
-        _guideStep.AddThemeColorOverride("font_color", new Color(Cream, 0.6f));
+        _guideStep.AddThemeColorOverride("font_color", FieldGuide.InkFaded);
         _guideTitle = Text(col);
-        _guideTitle.AddThemeColorOverride("font_color", Amber);
-        _guideTitle.AddThemeFontSizeOverride("font_size", 21);
+        _guideTitle.AddThemeColorOverride("font_color", Accent);
+        _guideTitle.AddThemeFontOverride("font", FieldGuide.Heading);
+        _guideTitle.AddThemeFontSizeOverride("font_size", 25);
         _guideText = Text(col);
         _guideText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _guideText.CustomMinimumSize = new Vector2(404, 0);

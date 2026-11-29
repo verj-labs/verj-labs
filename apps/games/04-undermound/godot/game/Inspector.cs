@@ -158,6 +158,19 @@ public partial class Inspector : Node3D
             _ => "Deciding what to do",
         };
         if (a.Grabbed) doing = "Caught by the spider!";
+        if (Sim.IsFounder(a))
+        {
+            who = "The founding queen";
+            doing = Sim.Founding switch
+            {
+                FoundingStage.Landing => "Coming down after her wedding flight",
+                FoundingStage.Sealed => "Sealed in, laying and tending her first brood",
+                _ => a.Carrying == Carry.Soil ? "Carrying soil out of her chamber" : "Digging her founding chamber",
+            };
+            var w0 = Sim.World;
+            return $"{who}\n{doing}\n{(w0.Y(a.Cell) == 0 ? "On the surface" : $"{w0.Y(a.Cell)} cells down")}  ·  {Sim.TempAt(a.Cell):0}°C\n"
+                   + $"Eggs {Sim.Eggs}   Larvae {Sim.Larvae}   Reserves {Sim.Food:0}";
+        }
         var w = Sim.World;
         int depth = w.Y(a.Cell);
         string where = depth == 0 ? "On the surface" : $"{depth} cells down";

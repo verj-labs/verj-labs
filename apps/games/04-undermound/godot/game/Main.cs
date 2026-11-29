@@ -30,6 +30,11 @@ public partial class Main : Node3D
     private Environment _env = null!;
     private ProceduralSkyMaterial _sky = null!;
     private Tutorial? _tutorial;
+    private DustView _dust = null!;
+    private FoundingStage _lastFounding;
+    private float _camEase;
+    private Vector3 _camGoal;
+    private float _camGoalDist;
     private Inspector _inspector = null!;
     public Inspector Inspector => _inspector;
     public bool Started => _started;
@@ -61,8 +66,11 @@ public partial class Main : Node3D
         Lineage = LineageStore.Load();
         bool skipTitle = Session.SkipTitle;
         Session.SkipTitle = false;
+        bool foundingScene = OS.GetCmdlineUserArgs().Contains("--scene=founding");
         if (Session.Next != null) { Sim = Session.Next; Session.Next = null; }
-        else Sim = Sim.CreateDefault(_shotMode ? 2026 : Session.NewSeed());
+        else if (foundingScene) Sim = Sim.CreateFounding(2026);
+        else Sim = Sim.CreateDefault(_shotMode ? 2026 : Session.NewSeed());   // the title screen's living colony
+        _lastFounding = Sim.Founding;
         _lastSeason = Sim.Season;
         BuildEnvironment();
 
@@ -75,6 +83,8 @@ public partial class Main : Node3D
         _overlay = new OverlayView();
         AddChild(_overlay);
         _overlay.Init(Sim.World);
+        _dust = new DustView();
+        AddChild(_dust);
         _ants = new AntView();
         AddChild(_ants);
         _ants.Init(Sim, _surface);
@@ -100,6 +110,7 @@ public partial class Main : Node3D
         Hud.RainPicked += () => { if (!Sim.Raining) Sim.StartRain(30); };
         Hud.ScentToggled += () => _overlay.ShowScent = !_overlay.ShowScent;
         Hud.MenuPressed += OpenMenu;
+        Hud.JournalPressed += OpenJournal;
         Menus = new Menus(this);
         _inspector = new Inspector(this, _ants);
         AddChild(_inspector);
@@ -138,15 +149,46 @@ public partial class Main : Node3D
         Hud.CloseModal();
         SaveNow(quiet: true);
         if (Sim.Report != null) _reportShown = false;
+        if (Sim.Founding != FoundingStage.None) StartFoundingCamera();
     }
 
-    public void StartNewColony()
+    /// <summary>Seasons for a new colony: half length when the player chose short years.</summary>
+    public float NewSeasonLength => Settings.ShortYears ? SimConfig.SeasonSeconds / 2 : SimConfig.SeasonSeconds;
+
+    /// <summary>Open on the founding queen in the sky and follow her down to her chamber.</summary>
+    private void StartFoundingCamera()
     {
-        if (!_started && Sim.Time == 0 && Sim.TutorialStep < 0) { Begin(); return; }
-        Reload(Sim.CreateDefault(Session.NewSeed()));
+        _ants.Tick();
+        var at = _ants.AntPosition(Sim.FounderId) ?? new Vector3(0, 20, 0);
+        Rig.Target = at;
+        Rig.Distance = 14;
+        Rig.Apply();
+        _inspector.Pick(Sim.FounderId, follow: true);
     }
 
-    public void StartTutorial() => Reload(Tutorial.NewColony(Session.NewSeed()));
+    private void OnFoundingChanged(FoundingStage before, FoundingStage now)
+    {
+        if (now != FoundingStage.None || before == FoundingStage.None) return;
+        // The colony is born: let go of the queen and pull back to show the nest.
+        _inspector.Clear();
+        if (_shotMode) return;
+        _camGoal = new Vector3(0, -9, 0);
+        _camGoalDist = 42;
+        _camEase = 3f;
+        if (!_shotMode) _sfx.Born();
+    }
+
+    public void OpenJournal()
+    {
+        if (_shotMode || !_started) return;
+        if (Hud.ModalOpen) { if (Hud.ModalBack != null) Hud.ModalBack(); return; }
+        Menus.Journal(Resume);
+    }
+
+    /// <summary>A new colony starts with its founding queen landing in a fresh garden.</summary>
+    public void StartNewColony() => Reload(Sim.CreateFounding(Session.NewSeed(), NewSeasonLength));
+
+    public void StartTutorial() => Reload(Tutorial.NewColony(Session.NewSeed(), NewSeasonLength));
 
     public void ContinueSaved()
     {
@@ -212,7 +254,7 @@ public partial class Main : Node3D
     public void FollowDaughter(Daughter d)
     {
         Lineage.Update(Sim.LineageId, Sim);
-        var (sim, _) = Lineage.Follow(Sim.LineageId, d, Session.NewSeed());
+        var (sim, _) = Lineage.Follow(Sim.LineageId, d, Session.NewSeed(), NewSeasonLength);
         LineageStore.Save(Lineage);
         SaveSlot.Write(sim);
         Reload(sim);
@@ -297,6 +339,15 @@ public partial class Main : Node3D
             steps++;
         }
         if (steps == 8) _accumulator = 0;
+        if (Sim.Founding != _lastFounding) { OnFoundingChanged(_lastFounding, Sim.Founding); _lastFounding = Sim.Founding; }
+        if (_camEase > 0)
+        {
+            _camEase -= (float)delta;
+            Rig.Target = Rig.Target.Lerp(_camGoal, 0.05f);
+            Rig.Distance = Mathf.Lerp(Rig.Distance, _camGoalDist, 0.05f);
+            Rig.Apply();
+        }
+        _dust.Update(delta);
         _ants.Draw(running && _speed > 0 ? (float)(_accumulator / SimConfig.TickSeconds) : 1f);
         Weather.Update(delta);
         _surface.ShowSeason(Sim);
@@ -310,6 +361,15 @@ public partial class Main : Node3D
         if (_painting && running) PaintAt(GetViewport().GetMousePosition());
         _inspector.Update(running);
 
+        if (Sim.NewMilestones.Count > 0)
+        {
+            if (!_shotMode && _started)
+            {
+                Hud.Toast("Journal: " + string.Join(", ", Sim.NewMilestones.Select(m => m.Title)));
+                _sfx.Milestone();
+            }
+            Sim.NewMilestones.Clear();
+        }
         if (_shotMode || !_started) return;
         UpdateTutorial();
         if (Sim.Season != _lastSeason)
@@ -345,6 +405,7 @@ public partial class Main : Node3D
     {
         Sim.Step();
         _ants.Tick();
+        _dust.Spawn(Sim);
         RefreshViews();
     }
 
@@ -378,6 +439,9 @@ public partial class Main : Node3D
     }
 
     public void SetScentVisible(bool on) => _overlay.ShowScent = on;
+
+    /// <summary>Where the founding queen is drawn (scripted scenes).</summary>
+    public Vector3 FounderPosition() => _ants.AntPosition(Sim.FounderId) ?? Layout.AntSpot(Sim.World, Sim.QueenCell);
 
     public void Pause() => _speed = 0;
 
@@ -416,6 +480,7 @@ public partial class Main : Node3D
                 case Key.R: if (!Sim.Raining) Sim.StartRain(30); break;
                 case Key.T: _overlay.ShowScent = !_overlay.ShowScent; break;
                 case Key.F: _inspector.ToggleFollow(); break;
+                case Key.J: OpenJournal(); break;
                 case Key.Q: _inspector.PickQueen(); break;
                 case Key.Space: _speed = _speed == 0 ? 1 : 0; break;
                 case Key.Equal or Key.KpAdd: _speed = Mathf.Min(3, _speed + 1); break;

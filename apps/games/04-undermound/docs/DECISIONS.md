@@ -2,6 +2,78 @@
 
 Newest first, with the reasons.
 
+## 2026-11-29: 0.4, the hook and the loop
+
+### Every colony starts with its founding queen
+
+- The old start (14 workers in a ready-made nest) skipped the most dramatic part of an ant
+  colony's life. Black garden ant colonies are founded by one queen: after the wedding flight she
+  lands, breaks off her wings, digs a small chamber, seals herself in and raises her first workers
+  on her own body's reserves. That is the hook: one vulnerable queen, alone, with the camera
+  following her down from the sky.
+- It also closes the loop: the year ends with winged queens flying, the player follows one, and
+  she lands in a new garden and starts exactly as the first queen did.
+- Numbers: landing 6 s; she digs twice as fast as a worker; she seals in once 4 nursery cells are
+  dug (or, if the player erased her chamber, makes one at the bottom of what she dug); 22 food of
+  reserves; a first clutch of 8, all workers; she tends them like three nurses. The colony is born
+  in about 3.5 minutes. The first rain waits 7 minutes and the spider 15.
+- A marked founding chamber (a shaft, a small chamber and a sump) is ready when she lands: the
+  player can dig it as it is or change it, so the first minute is about watching her, not a blank
+  screen.
+
+### Small colonies must be able to grow
+
+- The balance tool's new founding profile showed every founded colony stalling or dying. Three
+  causes, each traced:
+  1. The laying reserve was a fifth of the store. Workers dig granaries early, so a colony of five
+     ants with a 75-food granary kept 15 food back and never laid again. The reserve is now the
+     smaller of a fifth of the store and 2 + a quarter food per ant.
+  2. The first rain flooded the founding chamber; clay soaked the water up so slowly the nursery
+     stayed flooded for a whole season, and the queen only tried the nursery cell nearest her. She
+     now lays in any dry nursery cell, soil soaks water twice as fast, and the founding plan has a
+     sump.
+  3. Ten diggers kept walking to orders under water. Flooded dig fronts are now skipped (the paths
+     are rebuilt every 2 s while there is water) and come back when they drain.
+- The first brood of a colony under 10 ants is all workers (real first broods are small workers),
+  and the starting food sources are closer to the entrance.
+- Winged queens needed a store 40% full, so the bigger the granary the harder they were: a founded
+  colony of 100 ants with a 357-food granary never raised one. Queen eggs now need only the food to
+  pay for them (three times a worker egg) above the queen's reserve.
+- Result over six gardens: every founded colony survives its first year and five of six fly winged
+  queens (12 to 23), most entering winter with 200+ food. The good-nest and idle profiles are about
+  as before.
+
+### A field journal sets the next goal
+
+- A colony sim can leave a new player not knowing what to do next. The journal lists 15 milestones
+  in the order a colony usually reaches them (the colony is born, first forager home, a real nest,
+  a granary, weathered the rain, fifty ants, a soldier, the spider driven off, a winged queen, the
+  nuptial flight, ...). The first one not reached is always on screen with its progress. A chime
+  plays when one is reached.
+- The journal also shows how close this year is to earning each daughter trait, so a player can aim
+  for the trait they want: the year's play feeds the lineage in a way the player can see.
+
+### One storm and one windfall a year
+
+- The middle of a year had long quiet stretches. A storm (late spring to mid summer, announced a
+  minute ahead, 1.8 times the rain for 45 s) tests the drainage the player built; a windfall (a
+  260-food picnic crumb at least 35 cells from the nest, in summer) rewards painting a trail.
+  Both are planned at the start of each year from the colony's own random generator, so a saved
+  game replays them the same way.
+
+### The field-guide interface
+
+- As chosen from the style atlas: stylised realism for the world, the naturalist field guide for
+  the interface. Paper panels, ink text, a rust accent; IM Fell English (an 18th-century type) for
+  headings, Instrument Sans for reading, Caveat for the handwritten field notes; a specimen plate of
+  Lasius niger on the title screen. The fonts are SIL Open Font License, bundled with their licences.
+
+### Short years
+
+- A 72-minute year is long for a first test. "Short years" halves the seasons for new colonies
+  (36 minutes). Biology runs at the same speed, so short-year colonies end up smaller; it is an
+  option, not the default.
+
 ## 2026-11-29: 0.3, the beta
 
 ### Appetite follows the air, and the queen keeps a reserve

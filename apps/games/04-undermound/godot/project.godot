@@ -4,7 +4,7 @@ config_version=5
 [application]
 
 config/name="Undermound"
-config/version="0.3.0-beta"
+config/version="0.4.0-beta"
 config/description="A colony sim inside a living glass ant farm."
 config/icon="res://icon.png"
 config/use_custom_user_dir=true

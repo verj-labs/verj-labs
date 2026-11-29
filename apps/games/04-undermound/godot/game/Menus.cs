@@ -42,14 +42,14 @@ public sealed class Menus
         buttons.Add(("Settings", () => SettingsScreen(Title)));
         buttons.Add(("Controls", () => Controls(Title)));
         buttons.Add(("Quit", _main.Quit));
-        Hud.OpenMenu("UNDERMOUND",
+        Hud.OpenMenu("Undermound",
             "Every tunnel you dig, your colony fills.\n\n"
             + "Dig the nest, mark nurseries and food stores, and guide your ants through a year in the garden. "
             + "Keep the queen dry when the rain comes, warm when winter falls, and safe from the wolf spider. "
             + "Raise winged queens in summer: every one that flies may found a colony of her own."
             + (saved != null ? $"\n\nSaved: {saved}." : "")
             + $"\n\nVersion {_main.Version}",
-            buttons);
+            buttons, extra: new SpecimenPlate(), width: 580);
         Hud.SetChromeVisible(false);
     }
 
@@ -64,11 +64,72 @@ public sealed class Menus
                 ("Save", () => { _main.SaveNow(); Pause(); }),
                 ("Settings", () => SettingsScreen(Pause)),
                 ("Controls", () => Controls(Pause)),
+                ("Field journal", () => Journal(Pause)),
                 ("Lineage", () => LineageScreen(Pause)),
                 ("Quit to title", () => { _main.SaveNow(quiet: true); _main.QuitToTitle(); }),
                 ("Quit game", () => { _main.SaveNow(quiet: true); _main.Quit(); }),
             },
             back: _main.Resume);
+    }
+
+    /// <summary>
+    /// The field journal: the colony's milestones (reached ones ticked, the next one marked) and how
+    /// close this year is to earning each trait for its daughters.
+    /// </summary>
+    public void Journal(Action back)
+    {
+        var cols = new HBoxContainer();
+        cols.AddThemeConstantOverride("separation", 28);
+        var left = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        left.AddThemeConstantOverride("separation", 4);
+        cols.AddChild(left);
+        Heading(left, $"Milestones  ·  {Undermound.Core.Journal.Count(Sim)} of {Undermound.Core.Journal.All.Length}");
+        var next = Undermound.Core.Journal.Next(Sim);
+        foreach (var m in Undermound.Core.Journal.All)
+        {
+            bool done = Undermound.Core.Journal.Has(Sim, m), isNext = m == next;
+            var row = new Label
+            {
+                Text = (done ? "✓  " : isNext ? "→  " : "·  ") + m.Title
+                       + (isNext ? $"\n      {m.Goal}" + (m.Progress?.Invoke(Sim) is { Length: > 0 } p ? $" ({p})" : "") : ""),
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                CustomMinimumSize = new Vector2(330, 0),
+            };
+            row.AddThemeColorOverride("font_color", done ? Hud.Ink : isNext ? Hud.Accent : FieldGuide.InkFaded);
+            row.AddThemeFontSizeOverride("font_size", 15);
+            left.AddChild(row);
+        }
+        var right = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        right.AddThemeConstantOverride("separation", 6);
+        cols.AddChild(right);
+        Heading(right, $"This year's daughters could carry");
+        foreach (var (trait, text, progress, earned) in Lineage.Progress(Sim.YearSoFar()))
+        {
+            var name = new Label { Text = (earned ? "✓  " : "") + Sim.Name(trait) };
+            name.AddThemeColorOverride("font_color", earned ? Hud.Accent : Hud.Ink);
+            name.AddThemeFontSizeOverride("font_size", 15);
+            right.AddChild(name);
+            var bar = new ProgressBar { MinValue = 0, MaxValue = 1, Value = progress, ShowPercentage = false, CustomMinimumSize = new Vector2(250, 8) };
+            bar.AddThemeStyleboxOverride("background", Hud.Flat(FieldGuide.PaperDark, 3));
+            bar.AddThemeStyleboxOverride("fill", Hud.Flat(earned ? FieldGuide.Rust : FieldGuide.PaperDeep, 3));
+            right.AddChild(bar);
+            var detail = new Label { Text = text };
+            detail.AddThemeColorOverride("font_color", FieldGuide.InkFaded);
+            detail.AddThemeFontSizeOverride("font_size", 13);
+            right.AddChild(detail);
+        }
+        Hud.OpenMenu("Field journal",
+            $"{Sim.ColonyName}  ·  generation {Sim.Generation}  ·  {Sim.Season.ToString().ToLower()}, year {Sim.Year}",
+            new (string, Action)[] { ("Close", back) }, back: back, extra: cols, width: 760);
+    }
+
+    private static void Heading(Control parent, string text)
+    {
+        var h = new Label { Text = text };
+        h.AddThemeColorOverride("font_color", Hud.Accent);
+        h.AddThemeFontOverride("font", FieldGuide.HeadingItalic);
+        h.AddThemeFontSizeOverride("font_size", 20);
+        parent.AddChild(h);
     }
 
     public void Confirm(string title, string body, Action yes, Action no)
@@ -88,6 +149,7 @@ public sealed class Menus
         Hud.CheckRow(box, "Fullscreen", Settings.Fullscreen, on => { Settings.Fullscreen = on; Settings.Apply(); });
         Hud.CheckRow(box, "Autosave every season", Settings.Autosave, on => Settings.Autosave = on);
         Hud.CheckRow(box, "Show hints for new players", Settings.Tips, on => Settings.Tips = on);
+        Hud.CheckRow(box, "Short years for new colonies (36 minutes)", Settings.ShortYears, on => Settings.ShortYears = on);
         void Done() { Settings.Save(); back(); }
         Hud.OpenMenu("Settings", null, new (string, Action)[] { ("Done", Done) }, back: Done, extra: box);
     }
@@ -104,11 +166,12 @@ public sealed class Menus
             + "F ..................... follow the picked ant   Q: the queen\n"
             + "Space, + , - ......... pause and speed (1×, 2×, 4×)\n"
             + "R ..................... rain now        T: show scent trails\n"
+            + "J ..................... field journal (milestones and trait progress)\n"
             + "F5 / F9 .............. quick save / quick load\n"
             + "Esc ................... menu\n\n"
             + "Trail, Avoid and Cancel work on the surface (above the ground line); the other tools on the soil.";
         var label = new Label { Text = text };
-        label.AddThemeColorOverride("font_color", Hud.Cream);
+        label.AddThemeColorOverride("font_color", Hud.Ink);
         label.AddThemeFontSizeOverride("font_size", 15);
         Hud.OpenMenu("Controls", null, new (string, Action)[] { ("Back", back) }, back: back, extra: label, width: 640);
     }
@@ -165,8 +228,8 @@ public sealed class Menus
         {
             string indent = new string(' ', depth * 4) + (depth > 0 ? "└ " : "");
             bool current = c.Id == Sim.LineageId;
-            text.Append($"{indent}[b]{c.Name}[/b]{(current ? "  [color=#ffbd4d](this colony)[/color]" : "")}\n");
-            text.Append($"{new string(' ', depth * 4 + (depth > 0 ? 2 : 0))}[color=#cfc3a8]Generation {c.Generation}  ·  reached year {Math.Max(1, c.Years)}  ·  "
+            text.Append($"{indent}[b]{c.Name}[/b]{(current ? "  [color=#9e4a1a](this colony)[/color]" : "")}\n");
+            text.Append($"{new string(' ', depth * 4 + (depth > 0 ? 2 : 0))}[color=#6b5a45]Generation {c.Generation}  ·  reached year {Math.Max(1, c.Years)}  ·  "
                         + $"{c.QueensFlown} queens flown  ·  peak {c.PeakColony} ants");
             if (c.Traits != Trait.None) text.Append($"  ·  {TraitList(c.Traits)}");
             text.Append("[/color]\n");
@@ -181,7 +244,7 @@ public sealed class Menus
             ScrollActive = true,
             FitContent = false,
         };
-        label.AddThemeColorOverride("default_color", Hud.Cream);
+        label.AddThemeColorOverride("default_color", Hud.Ink);
         label.AddThemeFontSizeOverride("normal_font_size", 15);
         label.AddThemeFontSizeOverride("bold_font_size", 17);
         int colonies = lin.Colonies.Count, queens = lin.Colonies.Sum(c => c.QueensFlown);

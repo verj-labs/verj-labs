@@ -46,6 +46,7 @@ public partial class ShotDirector : Node
     {
         DirAccess.MakeDirRecursiveAbsolute(_dir);
         _main.Pause();
+        if (Sim.Founding != FoundingStage.None) { FoundingScript(); return; }
         Sim.Priorities.Soldiers = 0.15f;
         Sim.NextRainIn = 700;   // give the scripted player time to dig the sump before the first rain
         Plans.GoodNest(Sim);
@@ -180,6 +181,78 @@ public partial class ShotDirector : Node
             var step = tut.Steps[1];
             _main.Hud.ShowGuide($"Tutorial · step 2 of {tut.Steps.Count}", step.Title, step.Text, false, () => { }, () => { });
             Frame(new Vector3(0, -12, 0), 62, -3, bar: true);
+        });
+    }
+
+    /// <summary>The opening of a new game: the founding queen, then the first weeks of her colony.</summary>
+    private void FoundingScript()
+    {
+        _main.Lineage.Found(Sim);
+        bool planned = false;
+        void Until(Func<bool> done, float maxSeconds)
+        {
+            int guard = (int)(maxSeconds / SimConfig.TickSeconds);
+            while (!done() && guard-- > 0)
+            {
+                Sim.Step();
+                if (!planned && Sim.Founding == FoundingStage.None) { planned = true; Plans.AfterFounding(Sim); }
+            }
+            _main.FastForward(0);
+        }
+        Vector3 Queen() => _main.Inspector.Picked ? _main.FounderPosition() : Layout.AntSpot(W, Sim.QueenCell);
+        Shot("f01-landing", () =>
+        {
+            _main.Inspector.Pick(Sim.FounderId, follow: false);
+            _main.StepFor(2.5f);
+            Frame(_main.FounderPosition() + new Vector3(0, -1.5f, 0), 11, -8, bar: false);
+        });
+        Shot("f02-wings", () =>
+        {
+            Until(() => Sim.Founding == FoundingStage.Digging, 10);
+            _main.StepFor(1.5f);
+            Frame(_main.FounderPosition() + new Vector3(0.4f, 0.6f, 0), 7, -14, dof: true, bar: false);
+        });
+        Shot("f03-digging", () =>
+        {
+            Until(() => Sim.CellsDug >= 6, 120);
+            _main.StepFor(1);
+            var tut = new Tutorial(Sim);
+            var step = tut.Steps[1];
+            _main.Hud.ShowGuide($"Tutorial · step 2 of {tut.Steps.Count}", step.Title, step.Text, false, () => { }, () => { });
+            Frame(Layout.CellCentre(Ex, 6) + new Vector3(0, 0, 0), 22, -4, bar: true);
+        });
+        Shot("f04-sealed", () =>
+        {
+            _main.Hud.HideGuide();
+            Until(() => Sim.Founding == FoundingStage.Sealed && Sim.Brood.Count >= 6, 240);
+            _main.StepFor(1);
+            Frame(Queen() + new Vector3(0, 0.8f, 0), 9, -4, bar: false);
+        });
+        Shot("f05-born", () =>
+        {
+            Until(() => Sim.Founding == FoundingStage.None, 240);
+            _main.Inspector.Clear();
+            _main.StepFor(3);
+            _main.Hud.Toast("Journal: The colony is born");
+            Frame(new Vector3(0, -6, 0), 34, -4, bar: true);
+        });
+        Shot("f06-journal", () =>
+        {
+            Until(() => false, 420);
+            _main.Menus.Journal(() => { });
+        });
+        Shot("f07-storm", () =>
+        {
+            _main.Hud.CloseModal();
+            Until(() => Sim.StormComing && Sim.StormIn < 40, Sim.YearLength);
+            Frame(new Vector3(0, -8, 0), 58, -4, bar: true);
+        });
+        Shot("f08-windfall", () =>
+        {
+            Until(() => Sim.WindfallNews, Sim.YearLength);
+            _main.StepFor(2);
+            float x = Sim.WindfallX - SimConfig.Width / 2f;
+            Frame(new Vector3(x, 1.2f, 0), 16, -10, bar: true);
         });
     }
 
