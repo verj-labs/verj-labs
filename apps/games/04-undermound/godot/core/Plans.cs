@@ -29,6 +29,32 @@ public static class Plans
         Rect(sim, ex + 26, 12, ex + 34, 14, room: Room.Store);
     }
 
+    /// <summary>The small chamber a founding queen digs: a shaft and a little nursery at its foot.</summary>
+    public static void FoundingChamber(Sim sim)
+    {
+        int ex = SimConfig.Width / 2;
+        for (int y = 1; y <= 9; y++) sim.PaintDig(ex, y, 0, true);
+        Rect(sim, ex - 2, 10, ex + 1, 11, dig: true, room: Room.Nursery);
+        // A little pit below the chamber catches the first rain (workers dig it after she seals in).
+        for (int y = 12; y <= 13; y++) sim.PaintDig(ex - 1, y, 0, true);
+        Rect(sim, ex - 2, 14, ex, 14, dig: true);
+    }
+
+    /// <summary>
+    /// After founding, grow the nest to the size of the old starter nest (a nursery, a sump and a
+    /// store) and then on to the good nest. Used by the balance tool and the tests.
+    /// </summary>
+    public static void AfterFounding(Sim sim)
+    {
+        int ex = SimConfig.Width / 2;
+        Rect(sim, ex - 5, 11, ex + 4, 13, dig: true, room: Room.Nursery);
+        for (int y = 14; y <= 16; y++) sim.PaintDig(ex, y, 0, true);
+        Rect(sim, ex - 2, 17, ex + 2, 18, dig: true);
+        Rect(sim, ex + 1, 6, ex + 6, 6, dig: true);
+        Rect(sim, ex + 7, 5, ex + 11, 7, dig: true, room: Room.Store);
+        GoodNest(sim);
+    }
+
     public static void Rect(Sim sim, int x0, int y0, int x1, int y1, bool dig = false, Room room = Room.None)
     {
         for (int y = y0; y <= y1; y++)

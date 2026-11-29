@@ -27,6 +27,9 @@ public sealed class YearReport
     public int SpidersDrivenOff;
 }
 
+/// <summary>How far a new colony is through its founding: the queen alone, before her first workers.</summary>
+public enum FoundingStage : byte { None, Landing, Digging, Sealed }
+
 public enum SpiderState : byte { Hunting, Eating, Leaving }
 
 /// <summary>A wolf spider: hunts ants on the surface, never enters the tunnels.</summary>

@@ -24,6 +24,12 @@ public sealed partial class Sim
                     break;
             }
         }
+        // Sealed in, the founding queen tends her first brood herself.
+        if (Founding == FoundingStage.Sealed)
+        {
+            var f = FindAnt(FounderId);
+            if (f != null && ToNursery.Dist[f.Cell] == 0) _nurses += (int)SimConfig.FounderCare;
+        }
     }
 
     private void Kill(Ant a, string message)
@@ -37,6 +43,12 @@ public sealed partial class Sim
     private void UpdateAnt(Ant a, float dt)
     {
         if (a.Dead || a.Grabbed) return;
+        if (a.Job == AntJob.Landing)
+        {
+            a.Flight -= dt;
+            if (a.Flight <= 0) Land(a);
+            return;
+        }
         if (a.Job == AntJob.Flying)
         {
             a.Flight += dt;
@@ -144,6 +156,7 @@ public sealed partial class Sim
 
     private void ChooseJob(Ant a)
     {
+        if (IsFounder(a)) { ChooseFounderJob(a); return; }
         if (a.Caste == Caste.Soldier) { a.Job = AntJob.Guarding; return; }
         if (a.Caste == Caste.Alate) { a.Job = FlightUnderway ? AntJob.ToFlight : AntJob.AlateWaiting; return; }
 
@@ -201,19 +214,23 @@ public sealed partial class Sim
         a.FacingX = World.X(target) - World.X(a.Cell);
         a.FacingY = World.Y(target) - World.Y(a.Cell);
         var m = World.Cells[target];
-        World.DigProgress[target] += dt * ColdFactor(TempAt(a.Cell)) / (DigSeconds * World.Hardness(m));
+        float rate = IsFounder(a) ? SimConfig.FounderDigFactor : 1f;
+        World.DigProgress[target] += dt * rate * ColdFactor(TempAt(a.Cell)) / (DigSeconds * World.Hardness(m));
         if (World.DigProgress[target] < 1f) return;
         World.DigProgress[target] = 0;
         World.SetDigOrder(target, false);
         World.SetMaterial(target, CellType.Tunnel);
         CellsDug++;
         DugThisTick = true;
+        DugCells.Add(target);
         a.Carrying = Carry.Soil;
         a.Job = AntJob.CarrySoil;
     }
 
     /// <summary>True on ticks when a cell was dug out (the view plays a sound).</summary>
     public bool DugThisTick;
+    /// <summary>Cells dug out this tick (the view puffs a little dust at each).</summary>
+    public readonly System.Collections.Generic.List<int> DugCells = new();
 
     private int DigTargetNextTo(Ant a)
     {

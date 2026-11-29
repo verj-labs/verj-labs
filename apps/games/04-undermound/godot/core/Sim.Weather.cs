@@ -50,6 +50,7 @@ public sealed partial class Sim
         {
             _lastYear = year;
             EndYear(year - 1);
+            PlanYearEvents();
         }
     }
 
@@ -130,6 +131,7 @@ public sealed partial class Sim
             RainLeft -= dt;
             if (RainLeft > 0) return;
             Raining = false;
+            RainIntensity = 1f;
             NextRainIn = _rng.Range(SimConfig.RainMinGapSeconds, SimConfig.RainMaxGapSeconds) * RainGapFactor;
             _rainWarned = false;
             Say(Season == Season.Winter ? "The snow has stopped." : "The rain has stopped.");

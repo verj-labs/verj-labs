@@ -93,6 +93,24 @@ public sealed class Lineage
     }
 
     /// <summary>
+    /// How close this year is to earning each trait, for the journal: a line of text, a 0..1
+    /// progress value, and whether it is earned so far.
+    /// </summary>
+    public static List<(Trait Trait, string Text, float Progress, bool Earned)> Progress(YearReport y)
+    {
+        float lostShare = y.PeakColony > 0 ? y.AntsLost / (float)y.PeakColony : 0;
+        return new()
+        {
+            (Trait.Swift, $"{y.FoodGathered}/2500 food gathered", Math.Min(1f, y.FoodGathered / 2500f), y.FoodGathered >= 2500),
+            (Trait.WellFed, $"{y.FoodGathered}/1200 food gathered", Math.Min(1f, y.FoodGathered / 1200f), y.FoodGathered >= 1200),
+            (Trait.Diggers, $"{y.CellsDug}/250 cells dug", Math.Min(1f, y.CellsDug / 250f), y.CellsDug >= 250),
+            (Trait.Fierce, $"{y.SpidersDrivenOff}/3 spiders driven off", Math.Min(1f, y.SpidersDrivenOff / 3f), y.SpidersDrivenOff >= 3),
+            (Trait.Hardy, $"{y.AntsLost} ants lost (at most {Math.Max(0, y.PeakColony / 10)})", Math.Max(0f, 1f - lostShare * 10f), y.PeakColony > 0 && y.AntsLost <= y.PeakColony / 10),
+            (Trait.Swimmers, $"{y.BroodLost} brood drowned (at most 2)", y.BroodLost <= 2 ? 1f - y.BroodLost / 3f : 0f, y.BroodLost <= 2),
+        };
+    }
+
+    /// <summary>
     /// Up to three daughters to choose from. Each carries one trait the year earned (not one her
     /// mother already has) and inherits the mother's traits, newest first, up to three in all.
     /// </summary>

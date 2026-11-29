@@ -11,7 +11,7 @@ namespace Undermound.Core;
 public sealed partial class Sim
 {
     private const uint SaveMagic = 0x444E4D55;   // "UMND"
-    public const int SaveVersion = 1;
+    public const int SaveVersion = 2;
 
     public void Save(Stream stream)
     {
@@ -82,6 +82,11 @@ public sealed partial class Sim
         // The message log
         w.Write(Log.Count);
         foreach (var (t, text) in Log) { w.Write(t); w.Write(text); }
+
+        // Version 2: founding, the journal and the year's events
+        w.Write((byte)Founding); w.Write(FounderId); w.Write(Milestones); w.Write(RainsWeathered);
+        w.Write(_stormAt); w.Write(_windfallAt); w.Write(_stormWarned); w.Write(RainIntensity);
+        w.Write(WindfallX); w.Write(WindfallUntil); w.Write(_journalTick);
     }
 
     /// <summary>Read a game written by Save. Throws InvalidDataException for anything else.</summary>
@@ -90,7 +95,7 @@ public sealed partial class Sim
         using var r = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
         if (r.ReadUInt32() != SaveMagic) throw new InvalidDataException("Not an Undermound save.");
         int version = r.ReadInt32();
-        if (version != SaveVersion) throw new InvalidDataException($"Save version {version} is not supported.");
+        if (version < 1 || version > SaveVersion) throw new InvalidDataException($"Save version {version} is not supported.");
         int width = r.ReadInt32(), height = r.ReadInt32(), seed = r.ReadInt32();
         if (width <= 0 || height <= 0 || width * height > 1 << 22) throw new InvalidDataException("Bad world size.");
 
@@ -168,6 +173,14 @@ public sealed partial class Sim
             });
         int logs = Count(r, 1000);
         for (int k = 0; k < logs; k++) sim.Log.Add((r.ReadSingle(), r.ReadString()));
+        if (version >= 2)
+        {
+            sim.Founding = (FoundingStage)r.ReadByte(); sim.FounderId = r.ReadInt32(); sim.Milestones = r.ReadUInt64();
+            sim.RainsWeathered = r.ReadInt32();
+            sim._stormAt = r.ReadSingle(); sim._windfallAt = r.ReadSingle(); sim._stormWarned = r.ReadBoolean();
+            sim.RainIntensity = r.ReadSingle(); sim.WindfallX = r.ReadSingle(); sim.WindfallUntil = r.ReadSingle();
+            sim._journalTick = r.ReadInt32();
+        }
 
         // Build the flow fields from the loaded nest. Building them also re-places the queen, so keep
         // her where she was; if the saved game was due a rebuild, the next tick does it as it would have.

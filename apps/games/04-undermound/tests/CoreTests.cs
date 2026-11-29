@@ -56,6 +56,11 @@ public static class CoreTests
         ("lineage: daughters inherit at most three traits and found a new colony", LineageDaughters),
         ("lineage: the family tree survives a save to JSON", LineageJson),
         ("tutorial: every step can be finished and the garden returns to normal", TutorialPlaysThrough),
+        ("founding: the queen lands, digs, seals herself in and raises the first workers", FoundingWorks),
+        ("founding: with no chamber marked she makes one where she is", FoundingFallbackChamber),
+        ("founding: a founding colony saves and loads mid-founding", FoundingSaves),
+        ("journal: a year reaches most milestones and the next goal is shown", JournalProgress),
+        ("events: one storm (announced) and one windfall a year", YearEvents),
         ("zz report: a year of the default colony", YearReportDiag),
     };
 
@@ -417,10 +422,15 @@ public static class CoreTests
 
     private static void SoldierShare()
     {
-        var sim = SmallColony(workers: 6, food: 300);
+        // A colony of 10 or more: a very young colony raises only workers.
+        var sim = SmallColony(workers: 12, food: 300);
         sim.Priorities.Soldiers = 1f;
         Run(sim, 200);
-        Check(sim.Soldiers > 0 && sim.Workers == 6 - sim.WorkersDied, $"all hatchlings should be soldiers: {sim.Soldiers} soldiers, {sim.Workers} workers");
+        Check(sim.Soldiers > 0 && sim.Workers == 12 - sim.WorkersDied, $"all hatchlings should be soldiers: {sim.Soldiers} soldiers, {sim.Workers} workers");
+        var young = SmallColony(workers: 6, food: 300);
+        young.Priorities.Soldiers = 1f;
+        Run(young, 200);
+        Check(young.Soldiers == 0 && young.Workers > 6, $"a colony under 10 raises workers first: {young.Soldiers} soldiers, {young.Workers} workers");
     }
 
     private static Sim ForagingColony(int soldiers)
@@ -664,20 +674,18 @@ public static class CoreTests
 
     private static void TraitsWork()
     {
+        // One worker digging one cell of clay next to the nest: the trait's own effect.
         float SecondsToDig(Trait t)
         {
-            var sim = Sim.CreateDefault(4);
+            var sim = SmallColony(workers: 1, food: 50);
             sim.Traits = t;
             sim.AutoWeather = false;
-            sim.Priorities.Dig = 1f;
-            sim.Priorities.Forage = 0.2f;
-            // A wide block beside the nursery: plenty of dig fronts, so digging is what counts.
-            Plans.Rect(sim, SimConfig.Width / 2 - 20, 11, SimConfig.Width / 2 - 6, 16, dig: true);
-            while (sim.World.DigOrder.Any(b => b) && sim.Time < 600) sim.Step();
+            sim.PaintDig(25, 8, 0, true);
+            while (sim.CellsDug < 1 && sim.Time < 120) sim.Step();
             return sim.Time;
         }
         float plain = SecondsToDig(Trait.None), diggers = SecondsToDig(Trait.Diggers);
-        Check(diggers < plain * 0.95f, $"Diggers should finish sooner: {diggers:F0}s vs {plain:F0}s");
+        Check(diggers < plain * 0.9f, $"Diggers should dig a cell sooner: {diggers:F1}s vs {plain:F1}s");
         var s = SmallColony();
         s.Traits = Trait.Fierce;
         var soldier = s.SpawnAnt(s.World.Index(20, 5), Caste.Soldier);
@@ -741,33 +749,124 @@ public static class CoreTests
     {
         var sim = Tutorial.NewColony(11);
         var tut = new Tutorial(sim);
-        Check(tut.Active && tut.Index == 0, "the tutorial starts at the first step");
+        Check(tut.Active && tut.Index == 0 && sim.Founding == FoundingStage.Landing, "the tutorial starts with the queen landing");
         Check(sim.NextRainIn > 10_000, "rain is held back");
-        int Steps(float seconds)
+        bool planned = false;
+        void Steps(float seconds)
         {
-            int moved = 0;
             for (int t = 0; t < (int)(seconds / SimConfig.TickSeconds); t++)
             {
                 sim.Step();
-                if (tut.Update()) moved++;
+                tut.Update();
+                if (!planned && sim.Founding == FoundingStage.None) { planned = true; Plans.AfterFounding(sim); }
             }
-            return moved;
         }
         tut.Advance();                       // welcome
-        Plans.GoodNest(sim);                 // dig, a granary, a deep nursery
-        for (int guard = 0; guard < 40 && tut.Index < 4; guard++) Steps(30);
-        Check(tut.Index == 4, $"dig, store and nursery steps should be done, at {tut.Index}: {tut.Current?.Title}");
+        for (int guard = 0; guard < 30 && tut.Index < 3; guard++) Steps(20);
+        Check(tut.Index == 3 && sim.Founding == FoundingStage.None, $"the founding steps finish when the colony is born, at {tut.Index}");
+        for (int guard = 0; guard < 80 && tut.Index < 6; guard++) Steps(30);
+        Check(tut.Index == 6, $"dig, store and nursery steps should be done, at {tut.Index}: {tut.Current?.Title}");
         for (int x = 60; x < 72; x++) sim.PaintTrail(x, 0);
         Steps(1);
-        Check(tut.Index == 5, "the trail step should be done");
+        Check(tut.Index == 7, "the trail step should be done");
         tut.Advance();                       // priorities
         Check(sim.NextRainIn <= 20, "the rain lesson brings the rain");
-        for (int guard = 0; guard < 20 && tut.Index == 6; guard++) Steps(15);
-        Check(tut.Index == 7, "the rain step finishes when the rain has passed");
+        for (int guard = 0; guard < 20 && tut.Index == 8; guard++) Steps(15);
+        Check(tut.Index == 9, "the rain step finishes when the rain has passed");
         tut.Advance();
         Check(!tut.Active && sim.TutorialStep == -1, "the tutorial ends");
         Check(sim.NextRainIn <= SimConfig.RainMaxGapSeconds * 1.5f, "the weather comes back");
-        Check(sim.GameOver == null, "the colony is fine");
+        Check(sim.GameOver == null, $"the colony is fine: {sim.GameOver}");
+    }
+
+    private static void FoundingWorks()
+    {
+        var sim = Sim.CreateFounding(3);
+        Check(sim.Ants.Count == 1 && sim.Founding == FoundingStage.Landing, "one winged queen, landing");
+        float landed = -1, sealed_ = -1, born = -1;
+        while (sim.Time < 600 && born < 0)
+        {
+            sim.Step();
+            if (landed < 0 && sim.Founding == FoundingStage.Digging) landed = sim.Time;
+            if (sealed_ < 0 && sim.Founding == FoundingStage.Sealed) sealed_ = sim.Time;
+            if (born < 0 && sim.Founding == FoundingStage.None) born = sim.Time;
+        }
+        Check(landed > 0 && landed <= SimConfig.LandingSeconds + 1, $"she lands in a few seconds ({landed:F0}s)");
+        Check(sealed_ > 0 && sealed_ < 200, $"she seals herself in within about three minutes ({sealed_:F0}s)");
+        Check(born > 0 && born < 360, $"the first workers hatch within six minutes ({born:F0}s)");
+        Run(sim, 5);
+        Check(sim.QueenAlive && sim.GameOver == null, "the queen lives");
+        Check(sim.FounderId == -1 && sim.Ants.All(a => a.Caste == Caste.Worker), "she is the colony's queen now; all the first brood are workers");
+        Check(sim.World.Rooms[sim.QueenCell] == Room.Nursery, "she rests in her nursery");
+        Run(sim, 120);
+        Check(sim.Workers >= 6, $"the whole first clutch hatches ({sim.Workers} workers)");
+    }
+
+    private static void FoundingFallbackChamber()
+    {
+        var sim = Sim.CreateFounding(4);
+        int ex = SimConfig.Width / 2;
+        for (int y = 10; y <= 14; y++)
+        for (int x = ex - 3; x <= ex + 2; x++) sim.Cancel(x, y, 0);   // no chamber, only the shaft
+        Run(sim, 240);
+        Check(sim.Founding is FoundingStage.Sealed or FoundingStage.None, $"she seals herself in anyway ({sim.Founding})");
+        Check(sim.World.CountRoomCells(Room.Nursery) > 0, "she made a nursery where she was");
+    }
+
+    private static void FoundingSaves()
+    {
+        var sim = Sim.CreateFounding(6);
+        Run(sim, 60);
+        Check(sim.Founding == FoundingStage.Digging, "still digging after a minute");
+        var copy = Sim.LoadFromBytes(sim.SaveToBytes());
+        Check(copy.Founding == FoundingStage.Digging && copy.FounderId == sim.FounderId, "the founding is saved");
+        Run(sim, 300);
+        Run(copy, 300);
+        Check(sim.SaveToBytes().AsSpan().SequenceEqual(copy.SaveToBytes()), "the loaded founding plays on exactly the same");
+    }
+
+    private static void JournalProgress()
+    {
+        var sim = Sim.CreateFounding(2);
+        bool planned = false;
+        var announced = new List<string>();
+        for (int t = 0; t < (int)(sim.YearLength / SimConfig.TickSeconds) + 600; t++)
+        {
+            sim.Step();
+            if (!planned && sim.Founding == FoundingStage.None) { planned = true; Plans.AfterFounding(sim); }
+            foreach (var m in sim.NewMilestones) announced.Add(m.Title);
+            sim.NewMilestones.Clear();
+        }
+        int n = Journal.Count(sim);
+        Check(n >= 9, $"a decent first year reaches most milestones ({n}: {string.Join(", ", announced)})");
+        Check(announced.Count == n && announced[0] == "The colony is born", $"each milestone is announced once, the founding first ({n}: {string.Join(", ", announced)})");
+        var next = Journal.Next(sim);
+        Check(next == null || !Journal.Has(sim, next), "the next goal is one not yet reached");
+        Check(Sim.LoadFromBytes(sim.SaveToBytes()).Milestones == sim.Milestones, "milestones are saved");
+        var progress = Lineage.Progress(sim.YearSoFar());
+        Check(progress.Count == 6 && progress.All(p => p.Progress >= 0 && p.Progress <= 1), "trait progress for all six traits");
+    }
+
+    private static void YearEvents()
+    {
+        var sim = Sim.CreateDefault(5);
+        Plans.GoodNest(sim);
+        float warned = -1, broke = -1, windfall = -1;
+        int storms = 0;
+        bool inStorm = false;
+        while (sim.Time < sim.YearLength)
+        {
+            sim.Step();
+            if (sim.StormComing && warned < 0) warned = sim.Time;
+            if (sim.InStorm && !inStorm) { storms++; if (broke < 0) broke = sim.Time; }
+            inStorm = sim.InStorm;
+            if (sim.WindfallX >= 0 && windfall < 0) windfall = sim.Time;
+        }
+        Check(storms == 1, $"one storm a year, got {storms}");
+        Check(warned > 0 && broke - warned >= SimConfig.StormWarningSeconds - 1, $"the storm is announced a minute ahead ({warned:F0}s, {broke:F0}s)");
+        Check(broke < sim.SeasonLength * 1.5f, "the storm comes by mid-summer");
+        Check(windfall >= sim.SeasonLength && windfall < sim.SeasonLength * 2, $"the windfall lands in summer ({windfall:F0}s)");
+        Check(sim.Log.Count(l => l.Text.StartsWith("A picnic crumb")) <= 1, "one windfall a year");
     }
 
     private static void DefaultColonyRuns()

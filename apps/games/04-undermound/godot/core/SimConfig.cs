@@ -52,7 +52,7 @@ public static class SimConfig
     // Colony
     public const float StartFood = 60f;
     public const int StartWorkers = 14;
-    public const float BaseFoodCapacity = 15f;
+    public const float BaseFoodCapacity = 25f;
     public const float FoodPerStoreCell = 4f;
     public const float WorkerFoodPerSecond = 0.004f;
     public const float SoldierFoodFactor = 1.5f;
@@ -77,6 +77,23 @@ public static class SimConfig
     public const float UntendedGrowth = 0.6f;    // brood growth with no nurses
     public const float TendedGrowth = 1.4f;      // brood growth with full care
 
+    // Founding: a new colony starts as one queen who digs a chamber and raises the first workers
+    public const float LandingSeconds = 6f;
+    public const float FoundingReserve = 22f;     // food in her body, for her first eggs and larvae
+    public const int FoundingChamberCells = 4;    // nursery cells dug before she seals herself in
+    public const int FirstClutch = 8;             // eggs she lays alone
+    public const float FounderDigFactor = 2f;     // she digs faster than a worker
+    public const float FounderCare = 3f;          // she tends her brood like three nurses
+    public const float FoundingRainDelay = 420f;  // the first rain waits for the colony to be born
+    public const float FoundingSpiderDelay = 900f;
+
+    // Events: one storm and one windfall a year
+    public const float StormWarningSeconds = 60f;
+    public const float StormSeconds = 45f;
+    public const float StormIntensity = 1.8f;     // times the normal rain
+    public const int WindfallFood = 260;
+    public const float WindfallMinDistance = 35f; // cells from the nearest entrance
+
     // Winged queens and the nuptial flight
     public const int AlateMinColony = 40;
     public const int MaxAlates = 12;
@@ -100,7 +117,7 @@ public static class SimConfig
     public const int RainCatchCells = 3;
     public const float MoundShelter = 200f;   // mound pellets that halve inflow
     public const float WaterSideShare = 0.25f;
-    public const float AbsorbFraction = 0.002f; // share of a cell's water soaked per second, per unit of soil absorbency
+    public const float AbsorbFraction = 0.004f; // share of a cell's water soaked per second, per unit of soil absorbency
     public const float SandAbsorb = 2f;
     public const float TopsoilAbsorb = 1f;
     public const float ClayAbsorb = 0.3f;

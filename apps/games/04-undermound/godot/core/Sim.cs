@@ -41,6 +41,10 @@ public sealed partial class Sim
     public int LineageId;
     /// <summary>The tutorial step (see Tutorial), or -1 when not in the tutorial.</summary>
     public int TutorialStep = -1;
+    /// <summary>Journal milestones reached, a bit each (see Journal).</summary>
+    public ulong Milestones;
+    /// <summary>Milestones reached since the view last looked (it shows each once, then clears this).</summary>
+    public readonly List<Milestone> NewMilestones = new();
     /// <summary>Length of one season. Shorter in tests and scripted scenes.</summary>
     public float SeasonLength = SimConfig.SeasonSeconds;
 
@@ -53,6 +57,7 @@ public sealed partial class Sim
     private int _nextAntId;
     private int _fieldLayout = -1, _fieldOrders = -1;
     private Season _lastSeason;
+    private int _journalTick;
     private int _lastYear = 1;
     private YearReport _yearStart = new();
 
@@ -89,9 +94,7 @@ public sealed partial class Sim
         var sim = new Sim(w, seed) { Food = SimConfig.StartFood };
         for (int i = 0; i < SimConfig.StartWorkers; i++)
             sim.SpawnAnt(w.Index(ex - 4 + i % 8, 13));
-        w.Food.Add(new FoodSource { X = ex - 25, Amount = 40, Max = 40, Kind = FoodKind.Berry });
-        w.Food.Add(new FoodSource { X = ex + 32, Amount = 30, Max = 30, Kind = FoodKind.Crumb });
-        w.Food.Add(new FoodSource { X = ex - 55, Amount = 35, Max = 35, Kind = FoodKind.Seeds });
+        AddStartingFood(sim);
         sim.RefreshFields();
         sim.PeakColony = sim.Ants.Count;
         return sim;
@@ -124,7 +127,7 @@ public sealed partial class Sim
     private int CountCaste(Caste c)
     {
         int n = 0;
-        foreach (var a in Ants) if (a.Caste == c) n++;
+        foreach (var a in Ants) if (a.Caste == c && !IsFounder(a)) n++;
         return n;
     }
 
@@ -194,6 +197,7 @@ public sealed partial class Sim
         float dt = SimConfig.TickSeconds;
         Time += dt;
         DugThisTick = false;
+        DugCells.Clear();
         RefreshFields();
         CountJobs();
         UpdateSeason();
@@ -206,6 +210,11 @@ public sealed partial class Sim
         Ants.RemoveAll(a => a.Dead);
         UpdateFood(dt);
         UpdateScent(dt);
+        UpdateEvents();
+        if (++_journalTick % 10 == 0) Journal.Update(this);
+        // While there is water in the nest, rebuild the paths now and then, so flooded dig fronts
+        // are skipped and come back once they drain.
+        if (_journalTick % 20 == 0 && AnyWater()) _fieldOrders = -1;
         PeakColony = Math.Max(PeakColony, Ants.Count);
         CheckColonyLost();
     }
@@ -226,12 +235,19 @@ public sealed partial class Sim
 
     private bool IsDigFront(int i)
     {
+        if (World.Water[i] > 0.6f) return false;   // under water: wait until it drains
         int x = World.X(i), y = World.Y(i);
         for (int k = 0; k < 4; k++)
         {
             int nx = x + Dx[k], ny = y + Dy[k];
             if (World.InBounds(nx, ny) && World.DigOrder[World.Index(nx, ny)]) return true;
         }
+        return false;
+    }
+
+    private bool AnyWater()
+    {
+        foreach (float v in World.Water) if (v > 0.6f) return true;
         return false;
     }
 

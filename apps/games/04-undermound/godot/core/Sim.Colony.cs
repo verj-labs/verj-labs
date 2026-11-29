@@ -28,15 +28,21 @@ public sealed partial class Sim
         }
     }
 
-    /// <summary>Food the queen keeps in hand before laying: she holds back eggs when the store runs low.</summary>
-    public float LayingReserve => MathF.Max(SimConfig.EggFoodCost, FoodCapacity * SimConfig.LayingReserveShare);
+    /// <summary>
+    /// Food the queen keeps in hand before laying: she holds back eggs when the store runs low. A
+    /// fifth of the store, but never more than a few days' food for the ants she has, so a small
+    /// young colony with a big empty granary still grows.
+    /// </summary>
+    public float LayingReserve => MathF.Max(SimConfig.EggFoodCost,
+        MathF.Min(FoodCapacity * SimConfig.LayingReserveShare, 2f + Ants.Count * 0.25f));
 
     private void UpdateColony(float dt)
     {
+        UpdateFounding();
         float appetite = Appetite;
         float eaters = 0;
         foreach (var a in Ants)
-            eaters += a.Caste switch
+            if (!IsFounder(a)) eaters += a.Caste switch
             {
                 Caste.Soldier => SimConfig.SoldierFoodFactor,
                 Caste.Alate => SimConfig.AlateFoodFactor,
@@ -84,6 +90,12 @@ public sealed partial class Sim
     /// </summary>
     private void PlaceQueen()
     {
+        if (Founding != FoundingStage.None)
+        {
+            var f = FindAnt(FounderId);
+            if (f != null) QueenCell = f.Cell;
+            return;
+        }
         int nursery = DeepestDry(Room.Nursery);
         if (nursery >= 0) { QueenCell = nursery; return; }
         if (World.Water[QueenCell] < 0.3f && World.IsWalkable(QueenCell)) return;
@@ -138,6 +150,8 @@ public sealed partial class Sim
 
     private void LayEggs(float dt)
     {
+        if (Founding is FoundingStage.Landing or FoundingStage.Digging) return;
+        if (Founding == FoundingStage.Sealed && Brood.Count + Hatched >= SimConfig.FirstClutch) return;
         _eggTimer += dt;
         if (_eggTimer < LaySeconds) return;
         var nursery = NurseryCells();
@@ -163,6 +177,8 @@ public sealed partial class Sim
 
     private Caste ChooseCaste()
     {
+        // A founding queen's first brood are all small workers; so is a very young colony's.
+        if (Founding != FoundingStage.None || Ants.Count < 10) return Caste.Worker;
         bool alateSeason = Season == Season.Summer && SeasonProgress < 0.75f;
         if (alateSeason && Ants.Count >= SimConfig.AlateMinColony && Alates + AlateBrood < SimConfig.MaxAlates
             && Food >= FoodCapacity * 0.4f && _rng.Chance(SimConfig.AlateChance))
@@ -178,13 +194,14 @@ public sealed partial class Sim
         return list;
     }
 
-    /// <summary>The nursery cell closest to the queen that still has room, so brood piles around her.</summary>
+    /// <summary>The dry nursery cell closest to the queen that still has room, so brood piles around her.</summary>
     private int NearQueen(List<int> cells)
     {
         int qx = World.X(QueenCell), qy = World.Y(QueenCell);
         int best = cells[0], bestScore = int.MaxValue;
         foreach (int c in cells)
         {
+            if (World.Water[c] >= SimConfig.WetLevel) continue;
             int count = 0;
             foreach (var b in Brood) if (b.Cell == c) count++;
             if (count >= SimConfig.BroodPerPile) continue;
@@ -277,6 +294,7 @@ public sealed partial class Sim
 
     private void OnRainStopped()
     {
+        if (QueenAlive && Season != Season.Winter) RainsWeathered++;
         if (Season == Season.Summer && Alates > 0) StartFlight();
     }
 

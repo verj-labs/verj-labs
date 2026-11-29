@@ -4,6 +4,7 @@ public enum AntJob : byte
 {
     Idle, ToDig, Digging, CarrySoil, DropSoil, ForageOut, CarryFood, ReturnHome, Resting,
     Nursing, Guarding, Fighting, AlateWaiting, ToFlight, Flying,
+    Landing,   // the founding queen coming down after her wedding flight
 }
 
 public enum Carry : byte { None, Soil, Food }
