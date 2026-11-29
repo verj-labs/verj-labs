@@ -11,5 +11,5 @@ DOTNET="${DOTNET:-$(command -v dotnet || echo "$HOME/.dotnet/dotnet")}"
 (cd godot && "$DOTNET" build Undermound.csproj --nologo -v q)
 RUN=()
 if [ -z "${DISPLAY:-}" ] && command -v xvfb-run > /dev/null; then RUN=(xvfb-run -a -s "-screen 0 1600x900x24"); fi
-"${RUN[@]}" "$GODOT_BIN" --path godot --resolution 1600x900 -- --flow-check 2>&1 | grep -E "flow check|FLOW|SCRIPT ERROR|Exception" 
+"${RUN[@]}" "$GODOT_BIN" --path godot --resolution 1600x900 -- --flow-check 2>&1 | grep --line-buffered -E "flow check|FLOW|SCRIPT ERROR|Exception"
 exit "${PIPESTATUS[0]}"
