@@ -18,7 +18,12 @@ The design: [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md). Why this genre:
 
 Built in **Godot 4.7 with C#** (.NET 8), like Undermound. The simulation (`godot/core/`) is plain
 C# with no Godot types, so it can be tested outside the engine and moved to Unity later; the 3D
-view is in `godot/game/`. All models and sounds are made in code.
+view is in `godot/game/`.
+
+**The art direction is not decided: every model, colour and sound is a placeholder.** Models are
+plain shapes made in code. Any of them can be replaced by dropping a model file (`.glb`, `.obj`,
+...) into `godot/art/` under its slot name; no code changes. See
+[`godot/art/README.md`](godot/art/README.md) for the slots and conventions.
 
 ## Status: 0.1, the first playable map
 
@@ -44,11 +49,12 @@ view is in `godot/game/`. All models and sounds are made in code.
 - [x] Strategy camera, supply view, territory overlay, placement ghosts and range rings,
       building panel with priority, pause and demolish, clickable alerts
 - [x] Day and night lighting with torches, smoke, dust and hit effects; sound made in code
+- [x] Placeholder art that a drop-in `godot/art/` folder replaces slot by slot
 - [x] 30 core tests, a build-order bot that must win the map, an in-engine input test, and a
       scripted screenshot run
 
 Next (0.2): save and load, fog of war and watchtowers, tower upgrades, fire arrows and pitch,
-carts and stables, the tutorial day, a second map, recorded sound and asset-pack art.
+carts and stables, the tutorial day, a second map; art and sound once the direction is set.
 
 ## Run it
 

@@ -53,14 +53,14 @@ public partial class WorldView : Node3D
         _iron = Multi(Models.Rock(true));
         Scenery();
         foreach (var nest in sim.Map.Nests)
-            AddChild(new MeshInstance3D { Mesh = Models.Nest(), MaterialOverride = Mats.Solid, Position = new Vector3(nest.X + 0.5f, 0, nest.Y + 0.5f) });
+            AddChild(new MeshInstance3D { Mesh = Models.Nest(), MaterialOverride = Models.MaterialFor(Models.Nest()), Position = new Vector3(nest.X + 0.5f, 0, nest.Y + 0.5f) });
         Refresh(force: true);
     }
 
     private MultiMeshInstance3D Multi(Mesh mesh)
     {
         var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh };
-        var inst = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = Mats.Solid };
+        var inst = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = Models.MaterialFor(mesh) };
         AddChild(inst);
         return inst;
     }

@@ -54,7 +54,7 @@ public partial class UnitsView : Node3D
     private MultiMesh Multi(Mesh mesh, bool custom)
     {
         var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = custom, Mesh = mesh };
-        AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = Mats.Solid });
+        AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = Models.MaterialFor(mesh) });
         return mm;
     }
 

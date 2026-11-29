@@ -67,12 +67,13 @@ public partial class BuildingsView : Node3D
         var root = new Node3D { Position = new Vector3(b.CX, 0, b.CY) };
         AddChild(root);
         var v = new View { B = b, Root = root };
-        v.Body = new MeshInstance3D { MaterialOverride = Mats.Solid };
-        if (!b.Def.IsWall) v.Body.Mesh = Models.Building(b.Kind);
+        v.Body = new MeshInstance3D();
+        if (!b.Def.IsWall) SetMesh(v.Body, Models.Building(b.Kind));
         root.AddChild(v.Body);
         if (b.Kind == Kind.ArcherTower || b.Kind == Kind.Catapult || b.Kind == Kind.Ballista)
         {
-            v.Weapon = new MeshInstance3D { Mesh = Models.Weapon(b.Kind), MaterialOverride = Mats.Solid, Position = new Vector3(0, WeaponHeight(b.Kind), 0) };
+            v.Weapon = new MeshInstance3D { Position = new Vector3(0, WeaponHeight(b.Kind), 0) };
+            SetMesh(v.Weapon, Models.Weapon(b.Kind));
             root.AddChild(v.Weapon);
         }
         if (b.Def.Ammo != null)
@@ -131,7 +132,8 @@ public partial class BuildingsView : Node3D
         {
             if (v.Scaffold == null)
             {
-                v.Scaffold = new MeshInstance3D { Mesh = Models.Scaffold(b.Size), MaterialOverride = Mats.Solid };
+                v.Scaffold = new MeshInstance3D();
+                SetMesh(v.Scaffold, Models.Scaffold(b.Size));
                 v.Root.AddChild(v.Scaffold);
             }
             v.Body.Scale = new Vector3(1, Mathf.Max(0.04f, built), 1);
@@ -209,6 +211,12 @@ public partial class BuildingsView : Node3D
         }
         if (mask == v.WallMask) return;
         v.WallMask = mask;
-        v.Body.Mesh = Models.Wall(b.Kind, mask);
+        SetMesh(v.Body, Models.Wall(b.Kind, mask));
+    }
+
+    private static void SetMesh(MeshInstance3D mi, Mesh? mesh)
+    {
+        mi.Mesh = mesh;
+        mi.MaterialOverride = Models.MaterialFor(mesh);
     }
 }

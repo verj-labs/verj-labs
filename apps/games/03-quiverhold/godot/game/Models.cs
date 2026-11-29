@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using Godot;
 using Quiverhold.Core;
 using P = Quiverhold.Game.Palette;
@@ -6,25 +7,72 @@ using P = Quiverhold.Game.Palette;
 namespace Quiverhold.Game;
 
 /// <summary>
-/// Every model in the game, made in code from MeshKit parts: buildings (centred on their
-/// footprint, standing on y = 0; 1 tile = 1 unit), walls in 16 joined variants, trees,
-/// rocks, settlers, the Hollowed, goods and projectiles.
+/// Every model in the game. The ones made here are PLACEHOLDERS (plain shapes from MeshKit) until
+/// the art direction is set. To replace one, drop a model at <c>res://art/&lt;slot&gt;</c> with any of
+/// the extensions in <see cref="Extensions"/> (for example <c>art/buildings/archer_tower.glb</c>);
+/// it is used instead, with its own materials, and nothing else changes. The slot names are listed
+/// in art/README.md. Conventions: 1 unit = 1 tile (about 2 m), standing on y = 0, centred on the
+/// footprint, facing +X (weapons, people and the Hollowed turn about Y).
 /// </summary>
 public static class Models
 {
-    private static readonly Dictionary<string, ArrayMesh> Cache = new();
+    public const string ArtRoot = "res://art/";
+    public static readonly string[] Extensions = { ".glb", ".gltf", ".tscn", ".obj", ".tres", ".res", ".mesh" };
 
-    private static ArrayMesh Cached(string key, System.Func<ArrayMesh> make)
+    private static readonly Dictionary<string, Mesh> Cache = new();
+    private static readonly HashSet<Mesh> Placeholders = new();
+
+    private static Mesh Cached(string slot, string key, System.Func<ArrayMesh> make)
     {
-        if (!Cache.TryGetValue(key, out var m)) Cache[key] = m = make();
-        return m;
+        if (Cache.TryGetValue(key, out var m)) return m;
+        m = LoadArt(slot);
+        if (m == null)
+        {
+            m = make();
+            Placeholders.Add(m);
+        }
+        return Cache[key] = m;
     }
+
+    private static Mesh Cached(string slot, System.Func<ArrayMesh> make) => Cached(slot, slot, make);
+
+    /// <summary>The material to draw a model with: placeholders use the shared vertex-colour
+    /// material; real art keeps its own (null = no override).</summary>
+    public static Material? MaterialFor(Mesh? mesh) => mesh == null || Placeholders.Contains(mesh) ? Mats.Solid : null;
+
+    /// <summary>A model from the art folder, or null. A scene contributes its first mesh.</summary>
+    private static Mesh? LoadArt(string slot)
+    {
+        foreach (var ext in Extensions)
+        {
+            string path = ArtRoot + slot + ext;
+            if (!ResourceLoader.Exists(path)) continue;
+            var res = ResourceLoader.Load(path);
+            if (res is Mesh mesh) return mesh;
+            if (res is not PackedScene scene) continue;
+            var root = scene.Instantiate();
+            var found = FirstMesh(root);
+            root.Free();
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static Mesh? FirstMesh(Node n)
+    {
+        if (n is MeshInstance3D mi && mi.Mesh != null) return mi.Mesh;
+        foreach (var c in n.GetChildren())
+            if (FirstMesh(c) is { } m) return m;
+        return null;
+    }
+
+    public static string Slug(object e) => Regex.Replace(e.ToString()!, "(?<=[a-z])([A-Z])", "_$1").ToLowerInvariant();
 
     private static Vector3 V(float x, float y, float z) => new(x, y, z);
 
     // ---------- buildings ----------
 
-    public static ArrayMesh Building(Kind k) => Cached("b" + k, () =>
+    public static Mesh Building(Kind k) => Cached("buildings/" + Slug(k), () =>
     {
         var m = new MeshKit();
         switch (k)
@@ -51,10 +99,10 @@ public static class Models
     });
 
     /// <summary>The part of a defence that turns to aim (built around its pivot).</summary>
-    public static ArrayMesh? Weapon(Kind k) => k switch
+    public static Mesh? Weapon(Kind k) => k switch
     {
-        Kind.ArcherTower => Cached("w_archer", () => Settler(new MeshKit(), P.TunicRed, bow: true).Commit()),
-        Kind.Catapult => Cached("w_cat", () =>
+        Kind.ArcherTower => Cached("weapons/archer", () => Settler(new MeshKit(), P.TunicRed, bow: true).Commit()),
+        Kind.Catapult => Cached("weapons/catapult", () =>
         {
             var m = new MeshKit();
             m.Box(V(0, 0, 0), V(1.0f, 0.18f, 1.2f), P.Wood);
@@ -67,7 +115,7 @@ public static class Models
             for (int f = -1; f <= 1; f += 2) m.Cylinder(V(s * 0.52f, 0.12f, f * 0.42f), 0.14f, 0.06f, P.WoodDark, 7);
             return m.Commit();
         }),
-        Kind.Ballista => Cached("w_bal", () =>
+        Kind.Ballista => Cached("weapons/ballista", () =>
         {
             var m = new MeshKit();
             m.Beam(V(0, 0, 0), V(0, 0.45f, 0), 0.08f, P.WoodDark);
@@ -83,7 +131,7 @@ public static class Models
     };
 
     /// <summary>A site: a ground plan, posts and a pile of materials.</summary>
-    public static ArrayMesh Scaffold(int size) => Cached("scaf" + size, () =>
+    public static Mesh Scaffold(int size) => Cached("buildings/site_" + size, () =>
     {
         var m = new MeshKit();
         float h = size / 2f - 0.15f;
@@ -277,7 +325,7 @@ public static class Models
     // ---------- walls ----------
 
     /// <summary>A wall tile joined toward its wall neighbours (bits: 1 north -z, 2 east +x, 4 south +z, 8 west -x).</summary>
-    public static ArrayMesh Wall(Kind k, int mask) => Cached($"wall{k}{mask}", () =>
+    public static Mesh Wall(Kind k, int mask) => Cached("walls/" + Slug(k), $"wall{k}{mask}", () =>
     {
         var m = new MeshKit();
         var dirs = new[] { V(0, 0, -1), V(1, 0, 0), V(0, 0, 1), V(-1, 0, 0) };
@@ -328,7 +376,7 @@ public static class Models
 
     // ---------- nature ----------
 
-    public static ArrayMesh Pine() => Cached("pine", () =>
+    public static Mesh Pine() => Cached("nature/pine", () =>
     {
         var m = new MeshKit();
         m.Cylinder(V(0, 0, 0), 0.08f, 0.45f, P.WoodDark, 5);
@@ -339,7 +387,7 @@ public static class Models
         return m.Commit();
     });
 
-    public static ArrayMesh Broadleaf() => Cached("broad", () =>
+    public static Mesh Broadleaf() => Cached("nature/broadleaf", () =>
     {
         var m = new MeshKit();
         m.Cylinder(V(0, 0, 0), 0.08f, 0.55f, P.WoodDark, 5, 0.06f);
@@ -348,10 +396,10 @@ public static class Models
         return m.Commit();
     });
 
-    public static ArrayMesh Stump() => Cached("stump", () =>
+    public static Mesh Stump() => Cached("nature/stump", () =>
         new MeshKit().Cylinder(V(0, 0, 0), 0.09f, 0.1f, P.WoodDark, 6).Blob(V(0.12f, 0.02f, 0.05f), V(0.1f, 0.03f, 0.08f), P.GrassDark, 2, 5).Commit());
 
-    public static ArrayMesh Rock(bool iron) => Cached("rock" + iron, () =>
+    public static Mesh Rock(bool iron) => Cached(iron ? "nature/iron" : "nature/rock", () =>
     {
         var m = new MeshKit();
         var c = iron ? new Color(0.32f, 0.3f, 0.32f) : P.Stone;
@@ -364,7 +412,7 @@ public static class Models
     });
 
     /// <summary>The gash in the earth a nest comes out of.</summary>
-    public static ArrayMesh Nest() => Cached("nest", () =>
+    public static Mesh Nest() => Cached("nature/nest", () =>
     {
         var m = new MeshKit();
         m.Blob(V(0, -0.3f, 0), V(2.2f, 0.6f, 2.0f), P.Blight.Darkened(0.3f), 3, 9, seed: 11, jitter: 0.25f);
@@ -381,7 +429,7 @@ public static class Models
     // ---------- people and the Hollowed ----------
 
     /// <summary>A settler about 0.6 tiles tall, facing +x (the view turns it).</summary>
-    public static ArrayMesh SettlerMesh() => Cached("settler", () => Settler(new MeshKit(), P.Tunic, false).Commit());
+    public static Mesh SettlerMesh() => Cached("units/settler", () => Settler(new MeshKit(), P.Tunic, false).Commit());
 
     private static MeshKit Settler(MeshKit m, Color tunic, bool bow)
     {
@@ -396,7 +444,7 @@ public static class Models
         return m;
     }
 
-    public static ArrayMesh Enemy(EnemyKind k) => Cached("e" + k, () =>
+    public static Mesh Enemy(EnemyKind k) => Cached("enemies/" + Slug(k), () =>
     {
         var m = new MeshKit();
         switch (k)
@@ -464,7 +512,7 @@ public static class Models
     // ---------- goods and projectiles ----------
 
     /// <summary>What a carrier has on its back, placed for a settler facing +x.</summary>
-    public static ArrayMesh Carried(Good g) => Cached("c" + g, () =>
+    public static Mesh Carried(Good g) => Cached("goods/" + Slug(g), () =>
     {
         var m = new MeshKit();
         switch (g)
@@ -486,7 +534,7 @@ public static class Models
     });
 
     /// <summary>Projectiles point along +x.</summary>
-    public static ArrayMesh Shot(ShotKind k) => Cached("s" + k, () =>
+    public static Mesh Shot(ShotKind k) => Cached("shots/" + Slug(k), () =>
     {
         var m = new MeshKit();
         switch (k)

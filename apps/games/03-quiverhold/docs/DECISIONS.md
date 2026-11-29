@@ -16,6 +16,13 @@ Product and design decisions, newest first, with the reasons. The numbers behind
   peak around 200 at once, which Godot's MultiMesh draws easily; the 2,000-enemy target is what
   would justify ECS.
 
+### The look is a placeholder until the art direction is set
+
+- The creative style is not decided, so no effort goes into visuals yet. Every model is a plain
+  placeholder made in code, and each has a named slot: a model file dropped into `godot/art/`
+  under that name replaces it with no code changes (`godot/art/README.md`). The "stylised
+  low-poly" look in the design doc is a candidate, not a decision.
+
 ### At dawn the Hollowed burn away
 
 - Each night is a defined fight: day is for building, night for holding. It stops a few
