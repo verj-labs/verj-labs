@@ -18,8 +18,10 @@ public static class Session
 /// <summary>One save slot. Written to a temporary file first, so a crash while saving cannot ruin it.</summary>
 public static class SaveSlot
 {
-    public const string Path = "user://colony.sav";
-    private const string Temp = "user://colony.sav.tmp";
+    /// <summary>Put in front of file names; the flow check uses its own files, never the player's.</summary>
+    public static string Prefix = "";
+    public static string Path => $"user://{Prefix}colony.sav";
+    private static string Temp => Path + ".tmp";
 
     public static bool Exists => FileAccess.FileExists(Path);
 
@@ -78,7 +80,12 @@ public static class SaveSlot
 /// <summary>The lineage, kept in user://lineage.json.</summary>
 public static class LineageStore
 {
-    private const string Path = "user://lineage.json";
+    private static string Path => $"user://{SaveSlot.Prefix}lineage.json";
+
+    public static void Delete()
+    {
+        if (FileAccess.FileExists(Path)) DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(Path));
+    }
 
     public static Lineage Load()
     {

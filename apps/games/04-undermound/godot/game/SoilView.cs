@@ -27,6 +27,9 @@ public partial class SoilView : Node3D
         _built = new int[_chunks.Length];
         System.Array.Fill(_built, -1);
         _material = new ShaderMaterial { Shader = new Shader { Code = SoilShader } };
+        _material.SetShaderParameter("soil_map", SoilMap(world));
+        _material.SetShaderParameter("map_size", new Vector2(world.Width, world.Height));
+        _material.SetShaderParameter("half_width", Layout.HalfWidth);
         for (int k = 0; k < _chunks.Length; k++)
         {
             _chunks[k] = new MeshInstance3D
@@ -59,6 +62,9 @@ public partial class SoilView : Node3D
     private const string SoilShader = @"
 shader_type spatial;
 render_mode cull_disabled;
+uniform sampler2D soil_map : filter_nearest, source_color;
+uniform vec2 map_size;
+uniform float half_width;
 varying vec3 wpos;
 
 void vertex() {
@@ -108,7 +114,22 @@ void fragment() {
     vec2 p = an.y > 0.7 ? wpos.xz : (an.x > 0.7 ? wpos.zy : wpos.xy);
     float h = height(p);
     float broad = fbm(p * 0.7 + 3.0);
-    vec3 col = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));
+    vec3 col;
+    if (COLOR.a > 0.5) {
+        // The cut face: the soil layer comes from the map, sampled through a noise warp so
+        // layers meet in crisp, ragged edges instead of blurred cell steps.
+        vec2 cell = vec2(wpos.x + half_width, -wpos.y + 1.0);
+        vec2 warp = vec2(fbm(p * 0.6 + 11.0), fbm(p * 0.6 + 23.0)) - 0.5;
+        warp = warp * 1.6 + (vec2(vnoise(p * 3.0), vnoise(p * 3.0 + 5.0)) - 0.5) * 0.35;
+        vec3 layer = vec3(0.0);
+        for (int k = 0; k < 4; k++) {
+            vec2 o = vec2(float(k % 2), float(k / 2)) * 0.3 - 0.15;
+            layer += texture(soil_map, (cell + warp + o) / map_size).rgb;
+        }
+        col = layer * 0.25 * COLOR.r;
+    } else {
+        col = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));
+    }
     col *= 0.74 + 0.42 * h + 0.22 * (broad - 0.5);
     // Light and dark crumbs.
     float c = hash(floor(p * 34.0));
@@ -126,6 +147,19 @@ void fragment() {
         NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
     }
 }";
+
+    /// <summary>The soil each cell was made of (it never changes: digging only hollows it out).</summary>
+    private static ImageTexture SoilMap(World w)
+    {
+        var img = Image.CreateEmpty(w.Width, w.Height, false, Image.Format.Rgb8);
+        for (int y = 0; y < w.Height; y++)
+        for (int x = 0; x < w.Width; x++)
+        {
+            var m = w.Base[w.Index(x, Mathf.Max(1, y))];
+            img.SetPixel(x, y, Palette.Soil(m));
+        }
+        return ImageTexture.CreateFromImage(img);
+    }
 
     private void BuildChunk(int k)
     {
@@ -151,6 +185,16 @@ void fragment() {
         _chunks[k].Mesh = mesh;
     }
 
+    /// <summary>Light and shade of a corner of the cut face (grey, alpha 1: the shader takes the layer colour from the map).</summary>
+    private Color FaceShade(CellType m, int cx, int cy)
+    {
+        float grain = 0.6f * Rng.ValueNoise(cx * 0.35f, cy * 0.35f, 3) + 0.4f * Rng.Hash(cx, cy, 5);
+        float band = 1f + 0.06f * Mathf.Sin(cy * 1.3f + 4f * Rng.ValueNoise(cx * 0.05f, 0, 9));
+        float depth = 1f - 0.32f * cy / _world.Height;
+        float f = (0.88f + 0.24f * grain) * band * depth;
+        return new Color(f, f, f, 1f);
+    }
+
     // Colour of a cell corner: soil colour, grain, strata bands and darkening with depth.
     private Color CornerColour(CellType m, int cx, int cy, float shade)
     {
@@ -160,7 +204,7 @@ void fragment() {
         float depth = 1f - 0.32f * cy / _world.Height;
         float f = (0.8f + 0.4f * grain) * band * depth * shade;
         if (m == CellType.Rock) f *= 0.85f + 0.4f * Rng.Hash(cx * 3, cy * 7, 2);
-        return new Color(baseColour.R * f, baseColour.G * f, baseColour.B * f);
+        return new Color(baseColour.R * f, baseColour.G * f, baseColour.B * f, 0f);
     }
 
     /// <summary>Average soil colour of the four cells that share a corner, so layers blend softly.</summary>
@@ -185,13 +229,13 @@ void fragment() {
         float l = Layout.CellLeft(x), r = l + 1, t = Layout.RowTop(y), b = t - 1;
         float z = Layout.FrontZ;
         AddQuad(new Vector3(l, t, z), new Vector3(r, t, z), new Vector3(r, b, z), new Vector3(l, b, z), Vector3.Back,
-            CornerColour(m, x, y - 1, 1), CornerColour(m, x + 1, y - 1, 1),
-            CornerColour(m, x + 1, y, 1), CornerColour(m, x, y, 1));
+            FaceShade(m, x, y - 1), FaceShade(m, x + 1, y - 1),
+            FaceShade(m, x + 1, y), FaceShade(m, x, y));
         if (y == 1)
         {
             // The top of the slab: soil with a hint of moss.
             var top = new Color(0.30f, 0.24f, 0.13f) * (0.85f + 0.3f * Rng.Hash(x, 0, 4));
-            top.A = 1;
+            top.A = 0;
             AddQuad(new Vector3(l, 0, Layout.BackZ), new Vector3(r, 0, Layout.BackZ),
                 new Vector3(r, 0, z), new Vector3(l, 0, z), Vector3.Up, top, top, top, top);
         }
@@ -228,7 +272,7 @@ void fragment() {
         bool up = y == 1 ? false : Solid(x, y - 1), down = Solid(x, y + 1), left = Solid(x - 1, y), right = Solid(x + 1, y);
         void Tri(Vector3 a, Vector3 bb, Vector3 c, int nx, int ny)
         {
-            var col = CornerColour(_world.InBounds(nx, ny) ? Mat(_world.Index(nx, ny)) : CellType.Clay, nx, ny, 1);
+            var col = FaceShade(_world.InBounds(nx, ny) ? Mat(_world.Index(nx, ny)) : CellType.Clay, nx, ny);
             _v.Add(a); _v.Add(bb); _v.Add(c);
             for (int k = 0; k < 3; k++) { _n.Add(Vector3.Back); _c.Add(col); }
         }
@@ -241,8 +285,8 @@ void fragment() {
     /// <summary>Rooms show as a warm tint on the back wall: rosy for the nursery, amber for a store.</summary>
     private static Color Tint(Color c, Room room) => room switch
     {
-        Room.Nursery => c.Lerp(new Color(0.62f, 0.36f, 0.34f), 0.35f),
-        Room.Store => c.Lerp(new Color(0.62f, 0.46f, 0.2f), 0.35f),
+        Room.Nursery => c.Lerp(new Color(0.62f, 0.36f, 0.34f, 0f), 0.35f),
+        Room.Store => c.Lerp(new Color(0.62f, 0.46f, 0.2f, 0f), 0.35f),
         _ => c,
     };
 
@@ -256,7 +300,7 @@ void fragment() {
 
     private void Wall(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 n, Color col)
     {
-        var dark = new Color(col.R * 0.7f, col.G * 0.7f, col.B * 0.7f);
+        var dark = new Color(col.R * 0.7f, col.G * 0.7f, col.B * 0.7f, 0f);
         // Darker toward the back wall, so the cavity reads as deep.
         bool aBack = a.Z < 0, bBack = b.Z < 0, cBack = c.Z < 0, dBack = d.Z < 0;
         // Wound the other way round from the face quads, so Godot sees the lit side as the front.

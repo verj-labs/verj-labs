@@ -32,6 +32,8 @@ public partial class Main : Node3D
     private Tutorial? _tutorial;
     private Inspector _inspector = null!;
     public Inspector Inspector => _inspector;
+    public bool Started => _started;
+    public Tutorial? Tutorial => _tutorial;
 
     private double _accumulator;
     private int _speed = 1;                       // 0 paused, 1, 2, 3 = 1x, 2x, 4x
@@ -50,6 +52,12 @@ public partial class Main : Node3D
     {
         Settings.Load();
         _shotMode = OS.GetCmdlineUserArgs().Any(a => a.StartsWith("--shots="));
+        bool flowCheck = OS.GetCmdlineUserArgs().Contains("--flow-check");
+        if (flowCheck)
+        {
+            SaveSlot.Prefix = "flowcheck_";
+            if (FlowCheck.Stage == 0) { SaveSlot.Delete(); LineageStore.Delete(); }
+        }
         Lineage = LineageStore.Load();
         bool skipTitle = Session.SkipTitle;
         Session.SkipTitle = false;
@@ -108,6 +116,7 @@ public partial class Main : Node3D
             _started = true;
             AddChild(new ShotDirector(this, arg.Substring("--shots=".Length)));
         }
+        if (flowCheck) AddChild(new FlowCheck(this));
         if (_shotMode) return;
         if (skipTitle) Begin();
         else Menus.Title();
@@ -183,7 +192,7 @@ public partial class Main : Node3D
         if (what == NotificationWMCloseRequest) SaveNow(quiet: true);
     }
 
-    private void OpenMenu()
+    public void OpenMenu()
     {
         if (_shotMode || !_started) return;
         if (Hud.ModalOpen) Hud.ModalBack?.Invoke();

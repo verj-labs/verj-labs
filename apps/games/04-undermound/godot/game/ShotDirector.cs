@@ -20,6 +20,17 @@ public partial class ShotDirector : Node
 
     private const int FramesPerShot = 10;
 
+    /// <summary>Stop after this many shots (--shots-limit=N), for a quick look at a change.</summary>
+    private static int Limit
+    {
+        get
+        {
+            foreach (string a in OS.GetCmdlineUserArgs())
+                if (a.StartsWith("--shots-limit=") && int.TryParse(a.Substring(14), out int n)) return n;
+            return int.MaxValue;
+        }
+    }
+
     public ShotDirector(Main main, string dir)
     {
         _main = main;
@@ -215,7 +226,7 @@ public partial class ShotDirector : Node
             return;
         }
         _index++;
-        if (_index >= _steps.Count)
+        if (_index >= _steps.Count || _index >= Limit)
         {
             GD.Print($"Done: year {Sim.Year}, {Sim.Ants.Count} ants, {Sim.QueensFlown} queens flown, game over: {Sim.GameOver ?? "no"}");
             GetTree().Quit();
