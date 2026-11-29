@@ -3,6 +3,51 @@
 Product and design decisions, newest first, with the reasons. The numbers behind them are in
 [`MARKET_RESEARCH.md`](MARKET_RESEARCH.md).
 
+## 2026-11-29: 0.1, the first playable map in Godot
+
+### Godot 4.7 with C# for the first playable, Unity stays the target
+
+- The developer asked for a working game now. Unity's licence needs a sign-in with the
+  developer's account, so it cannot run in the cloud environment where the game is built,
+  tested and screenshotted; Godot runs there, including 3D on a software GPU. Undermound made
+  the same call.
+- The rules are plain C# with no engine types (`godot/core/`), so they can move to Unity's ECS
+  later almost unchanged; only the view (`godot/game/`) is engine-specific. The hordes in 0.1
+  peak around 200 at once, which Godot's MultiMesh draws easily; the 2,000-enemy target is what
+  would justify ECS.
+
+### At dawn the Hollowed burn away
+
+- Each night is a defined fight: day is for building, night for holding. It stops a few
+  stragglers from walking into an undefended camp at noon and keeps the 8-day map at about 30
+  minutes at normal speed. The final siege is won at dawn even with enemies left, as the
+  design says ("survive until dawn").
+
+### A build-order bot is the balance check
+
+- A test plays the whole map with a fixed build order and must win on Normal. It is a floor,
+  not a target: it wins narrowly (the Town Hall at about 1,000 of 1,400 and 29 buildings lost),
+  so a player who reacts to alerts and builds depots and walls well does better, and Hard is a
+  real step up. It also plays the scripted screenshot run.
+
+### Simplifications for 0.1
+
+- The Town Hall starts placed in the middle of the clearing (choosing the landing spot comes
+  with more maps).
+- Roads are laid at once and are free; walls and buildings are construction sites.
+- Settlers eat straight from storage, so food is carried from farms to stores but not to houses.
+- Repairs cost no materials: an idle carrier repairs a damaged building when no enemy is near.
+- No fog of war yet, so no watchtower; enemies are announced by nest and direction instead.
+- Felled forest does not regrow (no forester yet), so far forests and outposts matter later on.
+
+### Starting balance (the code is the source of truth)
+
+- A day is 4 minutes: 160 s of day and 80 s of night. Waves grow as 5 + 4d + 1.1d² budget
+  points (×0.7 Easy, ×1.35 Hard); the final siege is 2.5 times a night plus the Blight Heart.
+- Runners join on day 2, Brutes on day 4, Crows on day 5, Wallbreakers on day 6.
+- Lumber camps make a log every 3 s, farms 2 food every 4 s: in testing the first versions
+  starved for food and wood, settlers stopped growing and every tower was short of crew.
+
 ## 2026-11-28: 3D and Unity
 
 ### Full 3D, stylised low-poly
