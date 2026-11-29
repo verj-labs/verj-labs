@@ -48,7 +48,7 @@ public sealed partial class Sim
         if (temp < SimConfig.FreezeTemp)
         {
             a.Chill += dt;
-            if (a.Chill > SimConfig.ChillDeathSeconds) { Kill(a, "An ant froze. Keep the colony deep in winter."); return; }
+            if (a.Chill > ChillDeathSeconds) { Kill(a, "An ant froze. Keep the colony deep in winter."); return; }
         }
         else a.Chill = MathF.Max(0, a.Chill - dt);
 
@@ -58,14 +58,14 @@ public sealed partial class Sim
         {
             speedMul *= SimConfig.WaterSpeedFactor;
             a.Submerged += dt;
-            if (a.Submerged > SimConfig.DrownSeconds) { Kill(a, "An ant drowned."); return; }
+            if (a.Submerged > SimConfig.DrownSeconds * WaterHold) { Kill(a, "An ant drowned."); return; }
         }
         else a.Submerged = MathF.Max(0, a.Submerged - 2 * dt);
 
         if (a.Moving)
         {
             bool surface = World.Y(a.Cell) == 0 && World.Y(a.Next) == 0;
-            a.T += (surface ? SimConfig.SurfaceSpeed : SimConfig.TunnelSpeed) * speedMul * dt;
+            a.T += (surface ? SurfaceSpeed : TunnelSpeed) * speedMul * dt;
             if (a.T < 1f) return;
             a.Cell = a.Next;
             a.Next = -1;
@@ -201,7 +201,7 @@ public sealed partial class Sim
         a.FacingX = World.X(target) - World.X(a.Cell);
         a.FacingY = World.Y(target) - World.Y(a.Cell);
         var m = World.Cells[target];
-        World.DigProgress[target] += dt * ColdFactor(TempAt(a.Cell)) / (SimConfig.BaseDigSeconds * World.Hardness(m));
+        World.DigProgress[target] += dt * ColdFactor(TempAt(a.Cell)) / (DigSeconds * World.Hardness(m));
         if (World.DigProgress[target] < 1f) return;
         World.DigProgress[target] = 0;
         World.SetDigOrder(target, false);

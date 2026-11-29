@@ -69,7 +69,7 @@ public partial class Sfx : Node
 
     private AudioStreamPlayer Player(AudioStream stream, float db)
     {
-        var p = new AudioStreamPlayer { Stream = stream, VolumeDb = db };
+        var p = new AudioStreamPlayer { Stream = stream, VolumeDb = db, Bus = "Effects" };
         AddChild(p);
         return p;
     }

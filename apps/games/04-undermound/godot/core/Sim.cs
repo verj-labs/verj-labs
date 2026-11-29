@@ -30,6 +30,17 @@ public sealed partial class Sim
     public string? GameOver { get; private set; }
     /// <summary>Set when a new spring begins; the HUD shows it and clears it.</summary>
     public YearReport? Report;
+    /// <summary>The seed the garden was made from.</summary>
+    public int Seed { get; private set; }
+    /// <summary>The colony's place in the lineage: 1 for the first, 2 for a daughter's, and so on.</summary>
+    public int Generation = 1;
+    public string ColonyName = "The first colony";
+    /// <summary>Traits inherited through the lineage; see Sim.Traits.cs.</summary>
+    public Trait Traits;
+    /// <summary>This colony's record in the lineage (0 when it has none, as in tests).</summary>
+    public int LineageId;
+    /// <summary>The tutorial step (see Tutorial), or -1 when not in the tutorial.</summary>
+    public int TutorialStep = -1;
     /// <summary>Length of one season. Shorter in tests and scripted scenes.</summary>
     public float SeasonLength = SimConfig.SeasonSeconds;
 
@@ -51,6 +62,7 @@ public sealed partial class Sim
     public Sim(World world, int seed)
     {
         World = world;
+        Seed = seed;
         _rng = new Rng((ulong)seed * 6364136223846793005UL + 1442695040888963407UL);
         ToSurface = new FlowField(world);
         ToDig = new FlowField(world);

@@ -48,6 +48,14 @@ public static class CoreTests
         ("balance: the queen holds back eggs when the store runs low", LayingReserve),
         ("balance: the colony eats less as the air cools and stops laying in autumn", AutumnSlowdown),
         ("flood: ants held up by deep water give up and take another job", AntsGiveUpAtWater),
+        ("save: a loaded game plays on exactly like the saved one", SaveLoadDeterministic),
+        ("save: a spider, rain, brood and orders survive a save", SaveKeepsEverything),
+        ("save: anything that is not a save is refused", SaveRejectsJunk),
+        ("traits: Diggers dig faster and Fierce soldiers are tougher", TraitsWork),
+        ("lineage: a year earns traits from how the colony lived", LineageEarnsTraits),
+        ("lineage: daughters inherit at most three traits and found a new colony", LineageDaughters),
+        ("lineage: the family tree survives a save to JSON", LineageJson),
+        ("tutorial: every step can be finished and the garden returns to normal", TutorialPlaysThrough),
         ("zz report: a year of the default colony", YearReportDiag),
     };
 
@@ -597,6 +605,169 @@ public static class CoreTests
         sim.Brood.Clear();
         Run(sim, SimConfig.GiveUpSeconds + 2);
         Check(a.Job != AntJob.ToDig || sim.World.Water[a.Cell] > 0.6f, $"the ant should give up on the flooded dig, still {a.Job}");
+    }
+
+    private static void SaveLoadDeterministic()
+    {
+        var sim = Sim.CreateDefault(5);
+        Plans.GoodNest(sim);
+        Run(sim, 900);
+        var copy = Sim.LoadFromBytes(sim.SaveToBytes());
+        Run(sim, 600);
+        Run(copy, 600);
+        Check(sim.Ants.Count == copy.Ants.Count, $"ants {sim.Ants.Count} vs {copy.Ants.Count}");
+        Check(sim.Food == copy.Food, $"food {sim.Food} vs {copy.Food}");
+        Check(sim.SaveToBytes().AsSpan().SequenceEqual(copy.SaveToBytes()), "the two games should be identical after ten more minutes");
+    }
+
+    private static void SaveKeepsEverything()
+    {
+        var sim = Sim.CreateDefault(9);
+        Plans.GoodNest(sim);
+        Run(sim, 200);
+        sim.SpawnSpider(40);
+        sim.StartRain(30);
+        sim.PaintTrail(50, 2);
+        sim.PaintAvoid(120, 1, true);
+        sim.Priorities.Soldiers = 0.3f;
+        sim.Traits = Trait.Hardy | Trait.Swift;
+        sim.Generation = 3;
+        sim.ColonyName = "Bramble";
+        Run(sim, 5);
+        var c = Sim.LoadFromBytes(sim.SaveToBytes());
+        Check(c.Spiders.Count == sim.Spiders.Count && c.Spiders.Count > 0, "the spider should be saved");
+        Check(c.Raining && c.RainLeft == sim.RainLeft, "the rain should be saved");
+        Check(c.Brood.Count == sim.Brood.Count && c.Brood.Count > 0, "the brood should be saved");
+        Check(c.World.Guide[50] == sim.World.Guide[50] && c.World.Avoid[120], "trails and marks should be saved");
+        Check(c.World.DigOrder.Count(b => b) == sim.World.DigOrder.Count(b => b), "dig orders should be saved");
+        Check(c.Priorities.Soldiers == 0.3f, "priorities should be saved");
+        Check(c.Traits == (Trait.Hardy | Trait.Swift) && c.Generation == 3 && c.ColonyName == "Bramble", "the lineage should be saved");
+        Check(c.Log.Count == sim.Log.Count && c.QueenCell == sim.QueenCell && c.Seed == 9, "log, queen and seed should be saved");
+    }
+
+    private static void SaveRejectsJunk()
+    {
+        foreach (var junk in new[] { Array.Empty<byte>(), new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 } })
+        {
+            bool refused = false;
+            try { Sim.LoadFromBytes(junk); }
+            catch (Exception e) when (e is System.IO.InvalidDataException or System.IO.EndOfStreamException) { refused = true; }
+            Check(refused, "junk should be refused with a clear error");
+        }
+        var bytes = Sim.CreateDefault(1).SaveToBytes();
+        Array.Resize(ref bytes, bytes.Length / 2);
+        bool cut = false;
+        try { Sim.LoadFromBytes(bytes); }
+        catch (System.IO.EndOfStreamException) { cut = true; }
+        Check(cut, "a cut-off save should be refused");
+    }
+
+    private static void TraitsWork()
+    {
+        float SecondsToDig(Trait t)
+        {
+            var sim = Sim.CreateDefault(4);
+            sim.Traits = t;
+            sim.AutoWeather = false;
+            sim.Priorities.Dig = 1f;
+            sim.Priorities.Forage = 0.2f;
+            // A wide block beside the nursery: plenty of dig fronts, so digging is what counts.
+            Plans.Rect(sim, SimConfig.Width / 2 - 20, 11, SimConfig.Width / 2 - 6, 16, dig: true);
+            while (sim.World.DigOrder.Any(b => b) && sim.Time < 600) sim.Step();
+            return sim.Time;
+        }
+        float plain = SecondsToDig(Trait.None), diggers = SecondsToDig(Trait.Diggers);
+        Check(diggers < plain * 0.95f, $"Diggers should finish sooner: {diggers:F0}s vs {plain:F0}s");
+        var s = SmallColony();
+        s.Traits = Trait.Fierce;
+        var soldier = s.SpawnAnt(s.World.Index(20, 5), Caste.Soldier);
+        Check(soldier.Hp > SimConfig.SoldierHp * 1.2f, "Fierce soldiers should be tougher");
+        s.Traits = Trait.Hardy;
+        Check(s.WinterRate < SimConfig.WinterAppetite, "Hardy colonies eat less in winter");
+    }
+
+    private static void LineageEarnsTraits()
+    {
+        var rich = new YearReport { FoodGathered = 3000, CellsDug = 400, SpidersDrivenOff = 4, PeakColony = 300, AntsLost = 10, BroodLost = 0 };
+        var e = Lineage.Earned(rich);
+        foreach (var t in new[] { Trait.Swift, Trait.WellFed, Trait.Diggers, Trait.Fierce, Trait.Hardy, Trait.Swimmers })
+            Check(e.Contains(t), $"a rich year should earn {t}");
+        var poor = new YearReport { FoodGathered = 300, CellsDug = 40, SpidersDrivenOff = 0, PeakColony = 50, AntsLost = 30, BroodLost = 9 };
+        Check(Lineage.Earned(poor).Count == 0, "a poor year earns nothing");
+    }
+
+    private static void LineageDaughters()
+    {
+        var lin = new Lineage();
+        var first = Sim.CreateDefault(1);
+        var rec = lin.Found(first);
+        var year = new YearReport { FoodGathered = 3000, CellsDug = 400, SpidersDrivenOff = 4, PeakColony = 300, AntsLost = 10 };
+        var ds = lin.Daughters(rec.Id, year, 5);
+        Check(ds.Count == 3, $"three daughters to choose from, got {ds.Count}");
+        Check(ds.Select(d => d.NewTrait).Distinct().Count() == 3, "each with a different trait");
+        Check(ds.Select(d => d.Name).Distinct().Count() == 3, "and a different name");
+
+        // Four generations: the oldest trait falls away after three.
+        int id = rec.Id;
+        Sim sim = first;
+        var order = new[] { Trait.Swift, Trait.Diggers, Trait.Fierce, Trait.Hardy };
+        foreach (var t in order)
+        {
+            var d = new Daughter("x" + t, t, Trait.None);
+            (sim, id) = lin.Follow(id, d, 10 + (int)t);
+        }
+        Check(sim.Generation == 5, $"generation 5, got {sim.Generation}");
+        Check(lin.TraitOrder[id].Count == 3 && lin.TraitOrder[id][0] == Trait.Hardy && !lin.TraitOrder[id].Contains(Trait.Swift),
+            "the newest three traits are kept");
+        Check(lin.Find(rec.Id)!.Fate.Contains("daughter"), "the mother's fate records the daughter");
+        Check(sim.LineageId == id && sim.Ants.Count == SimConfig.StartWorkers, "a fresh colony linked to its record");
+    }
+
+    private static void LineageJson()
+    {
+        var lin = new Lineage();
+        var sim = Sim.CreateDefault(2);
+        var rec = lin.Found(sim);
+        lin.Follow(rec.Id, new Daughter("Clover", Trait.Hardy, Trait.Hardy), 3);
+        lin.Update(rec.Id, sim, "Gone");
+        var back = Lineage.FromJson(lin.ToJson());
+        Check(back.Colonies.Count == 2 && back.Colonies[1].Name == "Clover" && back.Colonies[1].Traits == Trait.Hardy, "colonies kept");
+        Check(back.TraitOrder[2].SequenceEqual(new[] { Trait.Hardy }), "trait order kept");
+        Check(back.Tree().Select(x => x.Depth).SequenceEqual(new[] { 0, 1 }), "the tree has the daughter under her mother");
+        Check(Lineage.FromJson("not json").Colonies.Count == 0, "a broken file gives an empty lineage");
+    }
+
+    private static void TutorialPlaysThrough()
+    {
+        var sim = Tutorial.NewColony(11);
+        var tut = new Tutorial(sim);
+        Check(tut.Active && tut.Index == 0, "the tutorial starts at the first step");
+        Check(sim.NextRainIn > 10_000, "rain is held back");
+        int Steps(float seconds)
+        {
+            int moved = 0;
+            for (int t = 0; t < (int)(seconds / SimConfig.TickSeconds); t++)
+            {
+                sim.Step();
+                if (tut.Update()) moved++;
+            }
+            return moved;
+        }
+        tut.Advance();                       // welcome
+        Plans.GoodNest(sim);                 // dig, a granary, a deep nursery
+        for (int guard = 0; guard < 40 && tut.Index < 4; guard++) Steps(30);
+        Check(tut.Index == 4, $"dig, store and nursery steps should be done, at {tut.Index}: {tut.Current?.Title}");
+        for (int x = 60; x < 72; x++) sim.PaintTrail(x, 0);
+        Steps(1);
+        Check(tut.Index == 5, "the trail step should be done");
+        tut.Advance();                       // priorities
+        Check(sim.NextRainIn <= 20, "the rain lesson brings the rain");
+        for (int guard = 0; guard < 20 && tut.Index == 6; guard++) Steps(15);
+        Check(tut.Index == 7, "the rain step finishes when the rain has passed");
+        tut.Advance();
+        Check(!tut.Active && sim.TutorialStep == -1, "the tutorial ends");
+        Check(sim.NextRainIn <= SimConfig.RainMaxGapSeconds * 1.5f, "the weather comes back");
+        Check(sim.GameOver == null, "the colony is fine");
     }
 
     private static void DefaultColonyRuns()

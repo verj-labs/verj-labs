@@ -21,10 +21,10 @@ public sealed partial class Sim
     {
         get
         {
-            if (Season == Season.Winter) return SimConfig.WinterAppetite;   // diapause until spring
+            if (Season == Season.Winter) return WinterRate;   // diapause until spring
             float t = (SurfaceTemp - SimConfig.DormantTemp) / (SimConfig.ActiveTemp - SimConfig.DormantTemp);
             t = Math.Clamp(t, 0f, 1f);
-            return SimConfig.WinterAppetite + (1f - SimConfig.WinterAppetite) * t;
+            return WinterRate + (1f - WinterRate) * t;
         }
     }
 
@@ -121,15 +121,15 @@ public sealed partial class Sim
         if (World.Water[QueenCell] > 0.6f)
         {
             _queenWet += dt;
-            if (_queenWet > SimConfig.QueenDrownSeconds * 0.5f) Say("The queen is under water! Drain the nursery!");
-            if (_queenWet > SimConfig.QueenDrownSeconds) { QueenAlive = false; Say("The queen drowned."); }
+            if (_queenWet > SimConfig.QueenDrownSeconds * WaterHold * 0.5f) Say("The queen is under water! Drain the nursery!");
+            if (_queenWet > SimConfig.QueenDrownSeconds * WaterHold) { QueenAlive = false; Say("The queen drowned."); }
         }
         else _queenWet = MathF.Max(0, _queenWet - dt);
 
         if (TempAt(QueenCell) < SimConfig.FreezeTemp)
         {
             _queenCold += dt;
-            if (_queenCold > SimConfig.ChillDeathSeconds * 2) { QueenAlive = false; Say("The queen froze. The nursery was too shallow."); }
+            if (_queenCold > ChillDeathSeconds * 2) { QueenAlive = false; Say("The queen froze. The nursery was too shallow."); }
         }
         else _queenCold = MathF.Max(0, _queenCold - dt);
     }
@@ -139,7 +139,7 @@ public sealed partial class Sim
     private void LayEggs(float dt)
     {
         _eggTimer += dt;
-        if (_eggTimer < SimConfig.EggLaySeconds) return;
+        if (_eggTimer < LaySeconds) return;
         var nursery = NurseryCells();
         bool roomy = Brood.Count < nursery.Count * SimConfig.BroodPerNurseryCell;
         bool dry = World.Water[QueenCell] < SimConfig.WetLevel;
@@ -151,11 +151,11 @@ public sealed partial class Sim
         float cost = caste == Caste.Alate ? SimConfig.AlateEggFoodCost : SimConfig.EggFoodCost;
         if (nursery.Count == 0 || !roomy || !dry || !warm || Food < cost + LayingReserve)
         {
-            _eggTimer = SimConfig.EggLaySeconds * 0.5f;
+            _eggTimer = LaySeconds * 0.5f;
             return;
         }
         int cell = NearQueen(nursery);
-        if (World.Water[cell] >= SimConfig.WetLevel) { _eggTimer = SimConfig.EggLaySeconds * 0.5f; return; }
+        if (World.Water[cell] >= SimConfig.WetLevel) { _eggTimer = LaySeconds * 0.5f; return; }
         _eggTimer = 0;
         Food -= cost;
         Brood.Add(new Brood { Cell = cell, Stage = BroodStage.Egg, Caste = caste, Jitter = _rng.NextFloat() });
@@ -235,7 +235,7 @@ public sealed partial class Sim
             if (World.Water[b.Cell] > SimConfig.WetLevel)
             {
                 b.Wet += dt;
-                if (b.Wet > SimConfig.BroodDrownSeconds)
+                if (b.Wet > SimConfig.BroodDrownSeconds * WaterHold)
                 {
                     Brood.RemoveAt(k);
                     BroodDrowned++;
@@ -268,6 +268,7 @@ public sealed partial class Sim
     public Ant SpawnAnt(int cell, Caste caste = Caste.Worker)
     {
         var a = new Ant(_nextAntId++, cell, caste);
+        if (caste == Caste.Soldier) a.Hp = SoldierHp;
         Ants.Add(a);
         return a;
     }
