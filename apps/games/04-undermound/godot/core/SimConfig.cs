@@ -24,6 +24,7 @@ public static class SimConfig
     public const float RestMaxSeconds = 7f;
     public const int DiggersPerFrontierCell = 4;
     public const float NurseSeconds = 15f;
+    public const float GiveUpSeconds = 5f;    // an ant held up by water picks a new job after this
     public const float GuardRange = 6;         // cells either side of the entrance
     public const float SoldierHp = 10f;
 
@@ -56,7 +57,9 @@ public static class SimConfig
     public const float WorkerFoodPerSecond = 0.004f;
     public const float SoldierFoodFactor = 1.5f;
     public const float AlateFoodFactor = 2f;
-    public const float WinterAppetite = 0.15f;
+    public const float WinterAppetite = 0.1f;
+    public const float DormantTemp = 2f;        // air temperature at which ants eat at the winter rate
+    public const float LayingReserveShare = 0.2f; // share of the store the queen keeps before laying
     public const float LarvaFoodPerSecond = 0.02f;
     public const float QueenFoodPerSecond = 0.01f;
     public const float StarveKillSeconds = 5f;

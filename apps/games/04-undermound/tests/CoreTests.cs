@@ -44,11 +44,16 @@ public static class CoreTests
         ("alates: a big summer colony raises winged queens and they fly", NuptialFlight),
         ("game over: the queen drowns in a flooded nursery", QueenDrowns),
         ("year: a report is made when the second spring begins", YearReportMade),
+        ("balance: a good nest gets through its first year without starving", GoodNestFirstYear),
+        ("balance: the queen holds back eggs when the store runs low", LayingReserve),
+        ("balance: the colony eats less as the air cools and stops laying in autumn", AutumnSlowdown),
+        ("flood: ants held up by deep water give up and take another job", AntsGiveUpAtWater),
         ("zz report: a year of the default colony", YearReportDiag),
     };
 
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--balance") return Balance.Run(args);
         string filter = args.Length > 0 ? args[0] : "";
         int passed = 0, failed = 0;
         foreach (var (name, body) in Tests.Where(t => t.Name.Contains(filter)))
@@ -464,10 +469,12 @@ public static class CoreTests
     private static void AvoidMarkBlocks()
     {
         var sim = SmallColony(workers: 8, food: 5);
-        sim.World.Food.Add(new FoodSource { X = 34, Amount = 200, Max = 200 });
+        var beyond = new FoodSource { X = 34, Amount = 200, Max = 200 };
+        sim.World.Food.Add(beyond);
         sim.PaintAvoid(26, 0, true);
         Run(sim, 60);
-        Check(sim.FoodGathered == 0, $"no forager should pass the avoid mark, gathered {sim.FoodGathered}");
+        // Food that appears on the near side may be gathered; the source past the mark must not be.
+        Check(beyond.Amount == 200, $"no forager should reach the food past the avoid mark, took {200 - beyond.Amount}");
         for (int x = 27; x < 40; x++)
             Check(sim.Ants.All(a => sim.World.Index(x, 0) != a.Cell), "no ant beyond the mark");
     }
@@ -534,6 +541,62 @@ public static class CoreTests
             if (sim.GameOver != null) break;
         }
         foreach (var (t, text) in sim.Log.Skip(Math.Max(0, sim.Log.Count - 12))) Console.WriteLine($"        {t / 60,5:F1}m {text}");
+    }
+
+    private static void GoodNestFirstYear()
+    {
+        var sim = Sim.CreateDefault(1);
+        Plans.GoodNest(sim);
+        Run(sim, sim.YearLength);
+        Check(sim.GameOver == null, $"the colony should live: {sim.GameOver}");
+        Check(sim.Starved == 0, $"nothing should starve in year 1 with a granary, {sim.Starved} did");
+        Check(sim.QueensFlown >= 5, $"winged queens should fly, {sim.QueensFlown} did");
+    }
+
+    private static void LayingReserve()
+    {
+        var sim = SmallColony(workers: 6, food: 0);
+        sim.Food = sim.LayingReserve * 0.5f;
+        sim.AutoWeather = false;
+        Run(sim, 30);
+        Check(sim.Eggs == 0, $"no eggs below the reserve, got {sim.Eggs}");
+        sim.Food = sim.FoodCapacity;
+        Run(sim, 30);
+        Check(sim.Eggs > 0, "eggs once the store is full");
+    }
+
+    private static void AutumnSlowdown()
+    {
+        var sim = SmallColony(workers: 6, food: 100);
+        sim.AutoWeather = false;
+        Check(sim.Appetite > 0.9f, $"full appetite in spring, got {sim.Appetite:F2}");
+        sim.SeasonLength = 60;
+        Run(sim, 60 * 2.7f);   // late autumn
+        Check(sim.Appetite < 0.7f, $"less appetite in late autumn, got {sim.Appetite:F2}");
+        int brood = sim.Brood.Count;
+        Run(sim, 10);
+        Check(sim.Brood.Count <= brood, "no new eggs in late autumn");
+        Run(sim, 60);           // winter
+        Check(Math.Abs(sim.Appetite - SimConfig.WinterAppetite) < 0.001f, "winter appetite all winter");
+    }
+
+    private static void AntsGiveUpAtWater()
+    {
+        var w = Plain(40, 30);
+        w.Carve(20, 1, 20, 12);
+        w.Carve(12, 12, 28, 14, Room.Nursery);
+        var sim = new Sim(w, 3) { Food = 50, AutoWeather = false };
+        sim.SpawnAnt(w.Index(20, 5));
+        sim.RefreshFields();
+        // Flood the nursery so the ant cannot reach it, then ask it to rest there.
+        for (int y = 12; y <= 14; y++)
+        for (int x = 12; x <= 28; x++) w.Water[w.Index(x, y)] = 1f;
+        var a = sim.Ants[0];
+        a.Job = AntJob.ToDig;
+        sim.PaintDig(20, 16, 0, true);
+        sim.Brood.Clear();
+        Run(sim, SimConfig.GiveUpSeconds + 2);
+        Check(a.Job != AntJob.ToDig || sim.World.Water[a.Cell] > 0.6f, $"the ant should give up on the flooded dig, still {a.Job}");
     }
 
     private static void DefaultColonyRuns()

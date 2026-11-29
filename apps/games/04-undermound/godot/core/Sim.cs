@@ -35,6 +35,8 @@ public sealed partial class Sim
 
     // Stats, for the year report and the HUD
     public int Hatched, WorkersDied, BroodDrowned, CellsDug, FoodGathered, QueensFlown, PeakColony, SpidersDrivenOff;
+    /// <summary>Ants and larvae lost to hunger.</summary>
+    public int Starved;
 
     private readonly Rng _rng;
     private int _nextAntId;

@@ -37,7 +37,7 @@ public partial class ShotDirector : Node
         _main.Pause();
         Sim.Priorities.Soldiers = 0.15f;
         Sim.NextRainIn = 700;   // give the scripted player time to dig the sump before the first rain
-        DigPlan(Sim);
+        Plans.GoodNest(Sim);
 
         Shot("01-title", () =>
         {
@@ -160,49 +160,6 @@ public partial class ShotDirector : Node
             if (d > bestD && d < 60) { bestD = d; best = f.X; }
         }
         return best;
-    }
-
-    /// <summary>
-    /// A sensible nest: a gallery to a big granary on the left, a deep shaft to a nursery with a
-    /// sump below it, and a store branch on the right.
-    /// </summary>
-    private static void DigPlan(Sim sim)
-    {
-        int ex = Ex;
-        DigLine(sim, ex - 6, 13, ex - 22, 22);
-        for (int y = 20; y <= 25; y++)
-        for (int x = ex - 34; x <= ex - 22; x++) sim.PaintDig(x, y, 0, true);
-        for (int y = 20; y <= 25; y++)
-        for (int x = ex - 34; x <= ex - 22; x++) sim.PaintRoom(x, y, 0, Room.Store);
-        for (int y = 14; y <= 31; y++) sim.PaintDig(ex, y, 0, true);
-        for (int y = 32; y <= 35; y++)
-        for (int x = ex - 7; x <= ex + 7; x++) sim.PaintDig(x, y, 0, true);
-        for (int y = 33; y <= 35; y++)
-        for (int x = ex - 7; x <= ex + 7; x++) sim.PaintRoom(x, y, 0, Room.Nursery);
-        // The sump: a pit below the far end of the nursery that the water reaches first.
-        for (int y = 36; y <= 41; y++) sim.PaintDig(ex + 7, y, 0, true);
-        for (int y = 40; y <= 42; y++)
-        for (int x = ex + 5; x <= ex + 12; x++) sim.PaintDig(x, y, 0, true);
-        DigLine(sim, ex + 12, 6, ex + 26, 12);
-        for (int y = 11; y <= 14; y++)
-        for (int x = ex + 26; x <= ex + 34; x++) sim.PaintDig(x, y, 0, true);
-        for (int y = 12; y <= 14; y++)
-        for (int x = ex + 26; x <= ex + 34; x++) sim.PaintRoom(x, y, 0, Room.Store);
-    }
-
-    /// <summary>Order a tunnel from one cell to another as a connected staircase.</summary>
-    private static void DigLine(Sim sim, int x0, int y0, int x1, int y1)
-    {
-        int x = x0, y = y0;
-        sim.PaintDig(x, y, 0, true);
-        while (x != x1 || y != y1)
-        {
-            float tx = x1 == x0 ? 1 : (float)(x - x0) / (x1 - x0);
-            float ty = y1 == y0 ? 1 : (float)(y - y0) / (y1 - y0);
-            if (x != x1 && (tx <= ty || y == y1)) x += Math.Sign(x1 - x0);
-            else y += Math.Sign(y1 - y0);
-            sim.PaintDig(x, y, 0, true);
-        }
     }
 
     public override void _Process(double delta)

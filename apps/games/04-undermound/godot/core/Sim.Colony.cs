@@ -13,9 +13,27 @@ public sealed partial class Sim
 
     // ---------- food and hunger ----------
 
+    /// <summary>
+    /// How hungry the colony is, 0..1. Ants are cold-blooded: as the air cools they slow down
+    /// and eat less, down to the winter rate, so a granary filled in autumn lasts the winter.
+    /// </summary>
+    public float Appetite
+    {
+        get
+        {
+            if (Season == Season.Winter) return SimConfig.WinterAppetite;   // diapause until spring
+            float t = (SurfaceTemp - SimConfig.DormantTemp) / (SimConfig.ActiveTemp - SimConfig.DormantTemp);
+            t = Math.Clamp(t, 0f, 1f);
+            return SimConfig.WinterAppetite + (1f - SimConfig.WinterAppetite) * t;
+        }
+    }
+
+    /// <summary>Food the queen keeps in hand before laying: she holds back eggs when the store runs low.</summary>
+    public float LayingReserve => MathF.Max(SimConfig.EggFoodCost, FoodCapacity * SimConfig.LayingReserveShare);
+
     private void UpdateColony(float dt)
     {
-        float appetite = Season == Season.Winter ? SimConfig.WinterAppetite : 1f;
+        float appetite = Appetite;
         float eaters = 0;
         foreach (var a in Ants)
             eaters += a.Caste switch
@@ -49,11 +67,12 @@ public sealed partial class Sim
     private void StarveOne()
     {
         int larva = Brood.FindIndex(b => b.Stage == BroodStage.Larva);
-        if (larva >= 0) { Brood.RemoveAt(larva); Say("A larva starved. Bring in more food."); return; }
+        if (larva >= 0) { Brood.RemoveAt(larva); Starved++; Say("A larva starved. Bring in more food."); return; }
         if (Ants.Count == 0) return;
         var a = Ants[_rng.Range(0, Ants.Count)];
         a.Dead = true;
         WorkersDied++;
+        Starved++;
         Say("An ant starved.");
     }
 
@@ -124,10 +143,13 @@ public sealed partial class Sim
         var nursery = NurseryCells();
         bool roomy = Brood.Count < nursery.Count * SimConfig.BroodPerNurseryCell;
         bool dry = World.Water[QueenCell] < SimConfig.WetLevel;
-        bool warm = Season != Season.Winter && TempAt(QueenCell) >= SimConfig.LayingTemp;
+        // She lays only while the air is warm too: as autumn cools she stops, so the colony goes
+        // into winter no bigger than its granary can feed.
+        bool warm = Season != Season.Winter && TempAt(QueenCell) >= SimConfig.LayingTemp
+                    && SurfaceTemp >= SimConfig.LayingTemp;
         var caste = ChooseCaste();
         float cost = caste == Caste.Alate ? SimConfig.AlateEggFoodCost : SimConfig.EggFoodCost;
-        if (nursery.Count == 0 || !roomy || !dry || !warm || Food < cost)
+        if (nursery.Count == 0 || !roomy || !dry || !warm || Food < cost + LayingReserve)
         {
             _eggTimer = SimConfig.EggLaySeconds * 0.5f;
             return;

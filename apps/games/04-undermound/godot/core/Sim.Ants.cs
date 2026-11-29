@@ -97,8 +97,19 @@ public sealed partial class Sim
     {
         int n = f.Next(a.Cell, a.Id);
         if (n < 0) return false;
-        // Do not wade from dry ground into deep water; wait at the edge instead.
-        if (World.Water[n] > 0.6f && World.Water[a.Cell] <= 0.6f && a.Job is not (AntJob.Fighting or AntJob.ToFlight)) return true;
+        // Do not wade from dry ground into deep water; wait at the edge instead. An ant that has
+        // waited a while and carries nothing gives up and picks a new job.
+        if (World.Water[n] > 0.6f && World.Water[a.Cell] <= 0.6f && a.Job is not (AntJob.Fighting or AntJob.ToFlight))
+        {
+            a.Waited += SimConfig.TickSeconds;
+            if (a.Waited > SimConfig.GiveUpSeconds && a.Carrying == Carry.None)
+            {
+                a.Waited = 0;
+                a.Job = AntJob.Idle;
+            }
+            return true;
+        }
+        a.Waited = 0;
         Walk(a, n);
         return true;
     }
@@ -358,14 +369,16 @@ public sealed partial class Sim
 
     private void ThinkResting(Ant a, float dt)
     {
+        // The rest timer always runs, so an ant held up on its way (say, at the edge of a flooded
+        // nursery) gives up and picks a new job instead of waiting there for ever.
+        a.Timer -= dt;
+        if (a.Timer <= 0) { a.Job = AntJob.Idle; return; }
         var field = ToNursery.SourceCount > 0 ? ToNursery : HomeField();
         if (field != null && field.Reachable(a.Cell) && field.Dist[a.Cell] > 0)
         {
             Follow(a, field);
             return;
         }
-        a.Timer -= dt;
-        if (a.Timer <= 0) { a.Job = AntJob.Idle; return; }
         MillAbout(a, field);
     }
 

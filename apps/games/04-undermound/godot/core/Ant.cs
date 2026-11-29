@@ -22,6 +22,7 @@ public sealed class Ant
     public int TargetX;       // surface column to drop soil at
     public float Timer;
     public float Submerged;
+    public float Waited;      // seconds held up at the edge of deep water
     public float Chill;       // seconds spent in freezing soil or air
     public float Hp = 1f;
     public float Flight;      // seconds in the air on the nuptial flight
