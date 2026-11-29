@@ -2,6 +2,86 @@
 
 Newest first, with the reasons.
 
+## 2026-11-29: 0.3, the beta
+
+### Appetite follows the air, and the queen keeps a reserve
+
+- A balance tool (`tools/balance.sh`) played four seeds of a year for an idle player and one who
+  digs a sensible nest. Every colony filled its store by mid-autumn, then emptied it before winter:
+  foraging stops below 5°C, but appetite stayed full until the first day of winter. 35–100 ants
+  starved each winter, and late winter drained the rest as the air warmed but foraging stayed shut.
+- Ants are cold-blooded, so appetite now falls with the air (full at 10°C, the winter rate at
+  2°C) and stays at the winter rate all winter. Winter appetite is 10% (was 15%).
+- The queen keeps a fifth of the store in hand before laying, and lays only while the air is
+  10°C or more. Before, she laid whenever there was 1 food, so an idle colony could outgrow a
+  75-food store and starve in spring. Now she stops as autumn cools, and the colony enters winter
+  no bigger than its granary.
+- Result: a decent nest gets through its first winter with **no starvation** in all four seeds
+  (200+ food left); in year 2 the bigger colony needs a bigger granary, which is the choice the
+  game should ask for. An idle player still struggles, and can lose in year 2. A test keeps this.
+
+### Ants stop waiting for ever at the water's edge
+
+- Tracing a colony that starved in early summer showed 66 ants "resting" beside seven food
+  sources. Resting ants walk to the nursery; when it flooded they waited at the water's edge, and
+  their rest timer only ran once they arrived, so they never left. The timer now always runs.
+- The same trace found 44 diggers waiting at flooded tunnels all autumn and winter. Any ant held
+  up by deep water for 5 seconds, carrying nothing, now gives up and picks another job.
+
+### One save slot, saved everything
+
+- The save holds every value that changes, including the random generator and every timer, so a
+  loaded game is the same game, not an approximation. A test plays a saved and a loaded copy on
+  for ten minutes and checks the two saves are byte for byte the same.
+- One slot for the beta: Continue is the most common need, and it keeps the title simple.
+  Written to a temporary file then renamed, so a crash while saving cannot ruin it. Autosave every
+  season and on quit; F5/F9 for players who like to try things.
+
+### The lineage: follow a daughter
+
+- After a year (or when a colony is lost but its daughters flew) the player may follow one of up
+  to three daughters into a new garden. Each carries one trait the year earned and up to two of
+  her mother's. Traits are tied to how the colony lived (food gathered, cells dug, spiders driven
+  off, losses, drowned brood), so play style shapes the family.
+- Effects are modest (15–50%) so a long lineage is stronger without making weather and the
+  spider stop mattering. Diggers first gave only 25% faster digging, which moved a test colony by
+  3%: the walk to the dig front is the real cost, so Diggers also move 15% faster in tunnels.
+- Following a daughter starts fresh, but the mother stays in the family tree, with her fate.
+  The tree is a text list for the beta; a drawn map of the garden comes later.
+
+### The tutorial is the first spring
+
+- Eight steps, each checked against the colony (dig 12 cells, mark 12 store cells, a nursery about
+  twice as deep as the first, a trail of 8 steps, the rain), with Next on the steps that only
+  explain. Rain and the spider wait until the lesson that needs them. The step is saved, so a
+  player who quits mid-tutorial resumes it. Skippable at any time.
+
+### Music is composed by the game
+
+- Like the sound, the music is made in code (plucked strings, pads, bells, bass, reverb) at start-up
+  on a background thread: no files in the repository, and seasons can each have a key, tempo and
+  instruments. Spring is bright and plucked, summer fuller, autumn minor, winter sparse bells.
+  A low tension layer with a heartbeat fades in for floods, the spider and danger to the queen.
+- The loops were checked numerically: the jump at each loop point is no bigger than a normal
+  sample step. The first tension loop clicked because two drone tones did not complete whole
+  cycles; their frequencies are now nudged so they do.
+
+### The soil is drawn per pixel
+
+- The cut face had per-cell colours blended across corners, so it looked like a blurred low-res
+  image up close and from afar. A shader now samples a map of the soil layers through a noise warp
+  (crisp, ragged edges at any zoom) and adds grain, crumbs, pebbles and a little lit relief.
+
+### Builds include .NET; a flow check guards the shell
+
+- Windows and Linux builds are self-contained (about 70 and 60 MB zipped) so players install
+  nothing. The first export silently shipped without the game's code: Godot's C# export needs a
+  solution file. `Undermound.sln` is now in the project, and the exported Linux build passes the
+  flow check with no .NET installed.
+- `tools/flow_check.sh` clicks through the real game across scene reloads (new colony, pause,
+  save, title, continue, a year, a daughter, the tutorial, save and resume) with its own save
+  files, so the menus and saving are tested, not just the simulation.
+
 ## 2026-11-28: 0.2, a full year
 
 ### A year of four 18-minute seasons

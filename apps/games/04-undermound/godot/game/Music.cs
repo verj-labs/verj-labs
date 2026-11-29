@@ -181,13 +181,17 @@ public partial class Music : Node
             int len = (int)(16 * beat * Rate);
             var buf = new float[len + Rate * 3];
             var rng = new Random(3);
-            // A low drone: two detuned tones, slowly breathing.
+            // A low drone: two detuned tones, slowly breathing. Each frequency is nudged so a whole
+            // number of cycles fits the loop, so it repeats without a click.
+            float seconds = len / (float)Rate;
+            float Fit(float f) => MathF.Round(f * seconds) / seconds;
+            float f1 = Fit(55f), f2 = Fit(55.7f), f3 = Fit(82.4f);
             for (int i = 0; i < len; i++)
             {
                 float t = i / (float)Rate;
-                float breathe = 0.6f + 0.4f * MathF.Sin(MathF.Tau * t / (len / (float)Rate) * 2);
-                float v = MathF.Sin(MathF.Tau * 55f * t) + 0.6f * MathF.Sin(MathF.Tau * 55.7f * t)
-                          + 0.25f * MathF.Sin(MathF.Tau * 82.4f * t);
+                float breathe = 0.6f + 0.4f * MathF.Sin(MathF.Tau * t / seconds * 2);
+                float v = MathF.Sin(MathF.Tau * f1 * t) + 0.6f * MathF.Sin(MathF.Tau * f2 * t)
+                          + 0.25f * MathF.Sin(MathF.Tau * f3 * t);
                 buf[i] += v * 0.09f * breathe;
             }
             // A heartbeat: lub-dub on every beat.

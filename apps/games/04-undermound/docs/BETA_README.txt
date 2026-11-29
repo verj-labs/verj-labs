@@ -36,8 +36,8 @@ SAVES AND SETTINGS
 The game autosaves every season and when you quit. "Continue" on the title screen picks
 up where you left off. Your lineage (every colony and daughter) is kept separately.
 
-Windows: %APPDATA%\Godot\app_userdata\Undermound\
-Linux:   ~/.local/share/godot/app_userdata/Undermound/
+Windows: %APPDATA%\Undermound\
+Linux:   ~/.local/share/Undermound/
 
 Delete colony.sav to start over; delete lineage.json to clear the family tree.
 
