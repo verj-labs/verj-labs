@@ -178,8 +178,8 @@ public partial class ShotDirector : Node
         {
             _main.Inspector.Clear();
             var tut = new Tutorial(Sim);
-            var step = tut.Steps[1];
-            _main.Hud.ShowGuide($"Tutorial · step 2 of {tut.Steps.Count}", step.Title, step.Text, false, () => { }, () => { });
+            var step = tut.Steps[3];
+            _main.Hud.ShowGuide($"Tutorial · step 4 of {tut.Steps.Count}", step.Title, step.Text, false, () => { }, () => { });
             Frame(new Vector3(0, -12, 0), 62, -3, bar: true);
         });
     }

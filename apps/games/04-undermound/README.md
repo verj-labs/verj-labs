@@ -75,7 +75,7 @@ again. Saves, settings, a field-guide interface and builds for Windows and Linux
 | ![The founding queen lands](docs/screenshots/f01-landing.jpg) | ![Her wings on the ground](docs/screenshots/f02-wings.jpg) |
 | ![Sealed in with her first eggs](docs/screenshots/f04-sealed.jpg) | ![The field journal](docs/screenshots/f06-journal.jpg) |
 | ![A storm is coming](docs/screenshots/f07-storm.jpg) | ![A windfall](docs/screenshots/f08-windfall.jpg) |
-| ![Title](docs/screenshots/01-title.jpg) | ![Tutorial](docs/screenshots/19-tutorial.jpg) |
+| ![Title](docs/screenshots/01-title.jpg) | ![The tutorial starts with the founding](docs/screenshots/f03-digging.jpg) |
 | ![Daughters](docs/screenshots/14-daughters.jpg) | ![Lineage](docs/screenshots/15-lineage.jpg) |
 | ![Look tool](docs/screenshots/18-inspector.jpg) | ![Pause](docs/screenshots/16-pause.jpg) |
 

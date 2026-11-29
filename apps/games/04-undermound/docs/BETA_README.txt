@@ -1,4 +1,4 @@
-UNDERMOUND  ·  beta 0.3.0
+UNDERMOUND  ·  beta 0.4.0
 A colony sim inside a living glass ant farm.  Every tunnel you dig, your colony fills.
 
 ----------------------------------------------------------------------
@@ -14,6 +14,11 @@ Nothing to install: .NET is included.
 
 New to the game? Choose "Tutorial: the first spring" on the title screen.
 
+Every colony begins with a single young queen landing in the garden after her wedding flight.
+Help her dig her chamber; once her first workers hatch, the colony is yours to grow. The goal at
+the top left always tells you what to aim for next, and J opens your field journal.
+A year is 72 minutes at 1x speed; for a first try, Settings > "Short years" makes it 36.
+
 ----------------------------------------------------------------------
 CONTROLS
 ----------------------------------------------------------------------
@@ -23,6 +28,7 @@ Left drag ............ use the tool (Shift + drag erases)
 Right drag, WASD ..... move the camera          Mouse wheel ... zoom
 Look + click an ant .. see what it is doing     F ... follow it     Q ... the queen
 Space, + , - ......... pause and speed (1x, 2x, 4x)
+J .................... field journal: milestones and this year's daughter traits
 R .................... rain now                 T ... show scent trails
 F5 / F9 .............. quick save / quick load
 Esc .................. menu (save, settings, controls, lineage, quit)
@@ -46,7 +52,7 @@ THIS IS A BETA
 ----------------------------------------------------------------------
 Known gaps: one save slot; one species (the black garden ant) and one garden; music and
 sound are made by the game itself (recorded sound comes later); no controller support yet;
-not tested on every graphics card. A year is 72 minutes at 1x speed.
+not tested on every graphics card.
 
 Please tell us what confused you, what you loved, where you got stuck, and how far your
 lineage went. Screenshots of your nests are very welcome.
