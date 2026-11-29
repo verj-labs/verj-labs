@@ -357,6 +357,11 @@ void fragment() {
     }
 
     /// <summary>The spider meshes, for the surface view to draw a dead spider as food.</summary>
+    /// <summary>Where an ant is drawn this tick, or null if it is gone.</summary>
+    public Vector3? AntPosition(int id) => _curr.TryGetValue(id, out var t) ? t.Origin : null;
+
+    public Vector3 QueenPosition => _queen.Transform.Origin;
+
     public Mesh SpiderMesh => _spiderMesh;
     public Material SpiderMaterial => _spiderMat;
 }

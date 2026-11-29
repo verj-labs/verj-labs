@@ -38,10 +38,11 @@ public partial class ShotDirector : Node
         Sim.Priorities.Soldiers = 0.15f;
         Sim.NextRainIn = 700;   // give the scripted player time to dig the sump before the first rain
         Plans.GoodNest(Sim);
+        _main.Lineage.Found(Sim);   // in memory only: screenshot mode never saves
 
         Shot("01-title", () =>
         {
-            _main.Hud.ShowTitle();
+            _main.Menus.Title();
             Frame(new Vector3(0, -14, 0), 92, -3, bar: false);
         });
         Shot("02-digging", () =>
@@ -123,8 +124,51 @@ public partial class ShotDirector : Node
         });
         Shot("13-year-report", () =>
         {
-            if (Sim.Report != null) _main.Hud.ShowReport(Sim.Report);
+            if (Sim.Report != null) _main.Menus.Report(Sim.Report);
             Frame(new Vector3(0, -14, 0), 92, -3, bar: false);
+        });
+        Shot("14-daughters", () =>
+        {
+            if (Sim.Report != null) _main.Menus.Daughters(Sim.Report, () => { });
+        });
+        Shot("15-lineage", () =>
+        {
+            var lin = _main.Lineage;
+            var ds = lin.Daughters(Sim.LineageId, Sim.Report ?? new YearReport(), 5);
+            lin.Update(Sim.LineageId, Sim);
+            var (child, childId) = lin.Follow(Sim.LineageId, ds[0], 77);
+            child.QueensFlown = 9; child.PeakColony = 180;
+            lin.Update(childId, child);
+            var gc = lin.Daughters(childId, new YearReport { FoodGathered = 2600, CellsDug = 300, SpidersDrivenOff = 3, PeakColony = 200, AntsLost = 12 }, 9);
+            var (grand, grandId) = lin.Follow(childId, gc[Math.Min(1, gc.Count - 1)], 78);
+            lin.Update(grandId, grand);
+            Sim.LineageId = 1;
+            _main.Menus.LineageScreen(() => { });
+        });
+        Shot("16-pause", () => _main.Menus.Pause());
+        Shot("17-settings", () => _main.Menus.SettingsScreen(() => { }));
+        Shot("18-inspector", () =>
+        {
+            _main.Hud.CloseModal();
+            _main.FastForward(SeasonTime(Season.Spring, 0.35f) + Sim.YearLength - Sim.Time);
+            Ant? pick = null;
+            foreach (var a in Sim.Ants)
+                if (a.Carrying == Carry.Food && W.Y(a.Cell) > 3) { pick = a; break; }
+            pick ??= Sim.Ants.Count > 0 ? Sim.Ants[0] : null;
+            if (pick != null)
+            {
+                _main.Inspector.Pick(pick.Id, follow: false);
+                var at = Layout.AntSpot(W, pick.Cell);
+                Frame(at + new Vector3(0, 1.2f, 0), 16, -4, bar: true);
+            }
+        });
+        Shot("19-tutorial", () =>
+        {
+            _main.Inspector.Clear();
+            var tut = new Tutorial(Sim);
+            var step = tut.Steps[1];
+            _main.Hud.ShowGuide($"Tutorial · step 2 of {tut.Steps.Count}", step.Title, step.Text, false, () => { }, () => { });
+            Frame(new Vector3(0, -12, 0), 62, -3, bar: true);
         });
     }
 

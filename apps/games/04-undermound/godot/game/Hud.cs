@@ -4,11 +4,11 @@ using Undermound.Core;
 
 namespace Undermound.Game;
 
-public enum Tool { Dig, Nursery, Store, Trail, Avoid, Cancel }
+public enum Tool { Dig, Nursery, Store, Trail, Avoid, Cancel, Look }
 
 /// <summary>
 /// The on-screen interface: colony and season stats, priority sliders, messages, the tool bar,
-/// an alert banner, and the title, year report and game over screens.
+/// an alert banner and the modal panel that menus are shown in (see Menus and Hud.Panels).
 /// </summary>
 public partial class Hud : CanvasLayer
 {
@@ -16,25 +16,23 @@ public partial class Hud : CanvasLayer
     public event Action<int>? SpeedPicked;
     public event Action? RainPicked;
     public event Action? ScentToggled;
-    public event Action? StartPressed;
-    public event Action? ContinuePressed;
-    public event Action? RestartPressed;
+    public event Action? MenuPressed;
 
     private Label _season = null!, _colony = null!, _brood = null!, _food = null!, _weather = null!, _queen = null!;
     private ProgressBar _foodBar = null!;
     private Label _log = null!, _hint = null!, _banner = null!;
     private PanelContainer _info = null!, _prio = null!, _bar = null!, _logBox = null!, _bannerBox = null!, _modal = null!;
     private VBoxContainer _modalBody = null!;
-    private readonly Button[] _tools = new Button[6];
+    private readonly Button[] _tools = new Button[7];
     private readonly Button[] _speeds = new Button[4];
     private HSlider _dig = null!, _forage = null!, _nurse = null!, _soldiers = null!;
     private Priorities? _priorities;
     private StyleBoxFlat _bannerStyle = null!;
 
-    private static readonly Color Panel = new(0.09f, 0.065f, 0.045f, 0.84f);
-    private static readonly Color Cream = new(0.96f, 0.91f, 0.80f);
-    private static readonly Color Amber = new(1f, 0.74f, 0.3f);
-    private static readonly Color Danger = new(1f, 0.42f, 0.35f);
+    internal static readonly Color Panel = new(0.09f, 0.065f, 0.045f, 0.84f);
+    internal static readonly Color Cream = new(0.96f, 0.91f, 0.80f);
+    internal static readonly Color Amber = new(1f, 0.74f, 0.3f);
+    internal static readonly Color Danger = new(1f, 0.42f, 0.35f);
 
     public bool ModalOpen => _modal.Visible;
 
@@ -55,6 +53,9 @@ public partial class Hud : CanvasLayer
         _log.CustomMinimumSize = new Vector2(404, 0);
         BuildBar(root);
         BuildBanner(root);
+        BuildAntPanel(root);
+        BuildGuide(root);
+        BuildToast(root);
         BuildModal(root);
     }
 
@@ -126,7 +127,7 @@ public partial class Hud : CanvasLayer
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 6);
         _bar.AddChild(row);
-        string[] names = { "1 Dig", "2 Nursery", "3 Store", "4 Trail", "5 Avoid", "6 Cancel" };
+        string[] names = { "1 Dig", "2 Nursery", "3 Store", "4 Trail", "5 Avoid", "6 Cancel", "7 Look" };
         for (int k = 0; k < names.Length; k++)
         {
             int tool = k;
@@ -145,7 +146,9 @@ public partial class Hud : CanvasLayer
             _speeds[k].CustomMinimumSize = new Vector2(40, 0);
             row.AddChild(_speeds[k]);
         }
-        _hint = new Label { Text = "Left drag: use tool (Shift erases)   Right drag / WASD: move   Wheel: zoom   [ ]: brush" };
+        row.AddChild(new VSeparator());
+        row.AddChild(MakeButton("Esc Menu", () => MenuPressed?.Invoke()));
+        _hint = new Label { Text = "Left drag: use tool (Shift erases)   Right drag / WASD: move   Wheel: zoom   [ ]: brush   F: follow   Q: queen" };
         _hint.AddThemeColorOverride("font_color", new Color(Cream, 0.7f));
         _hint.AddThemeFontSizeOverride("font_size", 13);
         root.AddChild(_hint);
@@ -180,14 +183,14 @@ public partial class Hud : CanvasLayer
         _modal.AddChild(_modalBody);
     }
 
-    private static StyleBoxFlat Flat(Color c, int radius) => new()
+    internal static StyleBoxFlat Flat(Color c, int radius) => new()
     {
         BgColor = c,
         CornerRadiusTopLeft = radius, CornerRadiusTopRight = radius,
         CornerRadiusBottomLeft = radius, CornerRadiusBottomRight = radius,
     };
 
-    private static PanelContainer Box()
+    internal static PanelContainer Box()
     {
         var style = Flat(Panel, 10);
         style.ContentMarginLeft = 14; style.ContentMarginRight = 14; style.ContentMarginTop = 10; style.ContentMarginBottom = 10;
@@ -198,7 +201,7 @@ public partial class Hud : CanvasLayer
         return p;
     }
 
-    private static Label Text(Control parent)
+    internal static Label Text(Control parent)
     {
         var l = new Label();
         l.AddThemeColorOverride("font_color", Cream);
@@ -206,7 +209,7 @@ public partial class Hud : CanvasLayer
         return l;
     }
 
-    private static Button MakeButton(string text, Action onPress)
+    internal static Button MakeButton(string text, Action onPress)
     {
         var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None };
         var normal = Flat(new Color(0.22f, 0.15f, 0.09f), 6);
@@ -220,56 +223,6 @@ public partial class Hud : CanvasLayer
         b.Pressed += onPress;
         return b;
     }
-
-    // ---------- modal screens ----------
-
-    private void OpenModal(string title, string body, string button, Action onPress, Color? titleColour = null)
-    {
-        foreach (var child in _modalBody.GetChildren())
-        {
-            _modalBody.RemoveChild(child);
-            child.QueueFree();
-        }
-        var t = new Label { Text = title, HorizontalAlignment = HorizontalAlignment.Center };
-        t.AddThemeColorOverride("font_color", titleColour ?? Amber);
-        t.AddThemeFontSizeOverride("font_size", 34);
-        _modalBody.AddChild(t);
-        var b = new Label { Text = body, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(490, 0) };
-        b.AddThemeColorOverride("font_color", Cream);
-        b.AddThemeFontSizeOverride("font_size", 17);
-        _modalBody.AddChild(b);
-        var btn = MakeButton(button, () => { _modal.Visible = false; onPress(); });
-        btn.AddThemeFontSizeOverride("font_size", 20);
-        btn.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
-        _modalBody.AddChild(btn);
-        _modal.Visible = true;
-        _modal.ResetSize();
-    }
-
-    public void CloseModal() => _modal.Visible = false;
-
-    public void ShowTitle() => OpenModal("UNDERMOUND",
-        "Every tunnel you dig, your colony fills.\n\n"
-        + "Dig the nest, mark nurseries and food stores, and guide your ants through a year in the garden. "
-        + "Keep the queen dry when the rain comes, warm when winter falls, and safe from the wolf spider. "
-        + "Raise winged queens in summer: every one that flies may found a colony of her own.",
-        "Found the colony", () => StartPressed?.Invoke());
-
-    public void ShowReport(YearReport r) => OpenModal($"Year {r.Year}",
-        $"Winged queens flown: {r.QueensFlown}\n"
-        + $"Largest colony: {r.PeakColony} ants\n"
-        + $"Cells dug: {r.CellsDug}     Food gathered: {r.FoodGathered}\n"
-        + $"Spiders driven off: {r.SpidersDrivenOff}\n"
-        + $"Ants lost: {r.AntsLost}     Brood drowned: {r.BroodLost}\n\n"
-        + (r.QueensFlown > 0
-            ? "Somewhere out in the garden, your daughters are digging their first chambers."
-            : "No queens flew this year. Grow the colony past 40 ants by summer to raise them."),
-        "Into the new spring", () => ContinuePressed?.Invoke());
-
-    public void ShowGameOver(Sim sim) => OpenModal("The colony is lost",
-        $"{sim.GameOver}\n\n"
-        + $"Year {sim.Year}, {sim.Season.ToString().ToLower()}.   Winged queens flown in all: {sim.QueensFlown}.   Cells dug: {sim.CellsDug}.",
-        "Found a new colony", () => RestartPressed?.Invoke(), Danger);
 
     // ---------- every frame ----------
 
@@ -292,6 +245,8 @@ public partial class Hud : CanvasLayer
 
     public void SetLogVisible(bool on) => _logBox.Visible = on;
 
+    public void SetHintVisible(bool on) => _hint.Visible = on && _bar.Visible;
+
     private void Place()
     {
         var size = GetViewport().GetVisibleRect().Size;
@@ -302,6 +257,7 @@ public partial class Hud : CanvasLayer
         _logBox.Position = new Vector2(size.X - _logBox.Size.X - 18, 16);
         _bannerBox.Position = new Vector2((size.X - _bannerBox.Size.X) / 2, 18);
         _modal.Position = (size - _modal.Size) / 2;
+        PlaceExtras(size);
     }
 
     private static Color SeasonColour(Season s) => s switch
@@ -342,6 +298,7 @@ public partial class Hud : CanvasLayer
 
         ShowBanner(sim);
         for (int k = 0; k < _tools.Length; k++) Highlight(_tools[k], k == (int)tool);
+        UpdateToast();
         for (int k = 0; k < 4; k++) Highlight(_speeds[k], k == speed);
     }
 

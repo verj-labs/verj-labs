@@ -1,12 +1,14 @@
+using System.Linq;
 using Godot;
 using Undermound.Core;
 
 namespace Undermound.Game;
 
 /// <summary>
-/// Builds the scene, steps the simulation at a fixed rate, turns input into colony orders,
-/// shows the title, year and game over screens, and in screenshot mode (--shots=DIR) plays a
-/// scripted year and saves pictures.
+/// Builds the scene, steps the simulation at a fixed rate, turns input into colony orders, and
+/// runs the game around it: the title and pause menus, saving, the year report and daughters,
+/// the tutorial guide, the ant inspector. In screenshot mode (--shots=DIR) it plays a scripted
+/// year and saves pictures.
 /// </summary>
 public partial class Main : Node3D
 {
@@ -14,15 +16,22 @@ public partial class Main : Node3D
     public CameraRig Rig { get; private set; } = null!;
     public Hud Hud { get; private set; } = null!;
     public WeatherView Weather { get; private set; } = null!;
+    public Menus Menus { get; private set; } = null!;
+    public Lineage Lineage { get; private set; } = null!;
+    public string Version => (string)ProjectSettings.GetSetting("application/config/version", "0.3");
 
     private SoilView _soil = null!;
     private OverlayView _overlay = null!;
     private SurfaceView _surface = null!;
     private AntView _ants = null!;
     private Sfx _sfx = null!;
+    private Music _music = null!;
     private DirectionalLight3D _sun = null!;
     private Environment _env = null!;
     private ProceduralSkyMaterial _sky = null!;
+    private Tutorial? _tutorial;
+    private Inspector _inspector = null!;
+    public Inspector Inspector => _inspector;
 
     private double _accumulator;
     private int _speed = 1;                       // 0 paused, 1, 2, 3 = 1x, 2x, 4x
@@ -34,10 +43,19 @@ public partial class Main : Node3D
     private bool _started;
     private bool _shotMode;
     private bool _gameOverShown;
+    private bool _reportShown;
+    private Season _lastSeason;
 
     public override void _Ready()
     {
-        Sim = Sim.CreateDefault(seed: 2026);
+        Settings.Load();
+        _shotMode = OS.GetCmdlineUserArgs().Any(a => a.StartsWith("--shots="));
+        Lineage = LineageStore.Load();
+        bool skipTitle = Session.SkipTitle;
+        Session.SkipTitle = false;
+        if (Session.Next != null) { Sim = Session.Next; Session.Next = null; }
+        else Sim = Sim.CreateDefault(_shotMode ? 2026 : Session.NewSeed());
+        _lastSeason = Sim.Season;
         BuildEnvironment();
 
         _soil = new SoilView();
@@ -58,6 +76,8 @@ public partial class Main : Node3D
         Weather.Init(Sim, _env, _sun, _sky);
         _sfx = new Sfx();
         AddChild(_sfx);
+        _music = new Music();
+        AddChild(_music);
 
         Rig = new CameraRig();
         AddChild(Rig);
@@ -71,18 +91,140 @@ public partial class Main : Node3D
         Hud.SpeedPicked += s => _speed = s;
         Hud.RainPicked += () => { if (!Sim.Raining) Sim.StartRain(30); };
         Hud.ScentToggled += () => _overlay.ShowScent = !_overlay.ShowScent;
-        Hud.StartPressed += () => _started = true;
-        Hud.ContinuePressed += () => Sim.Report = null;
-        Hud.RestartPressed += () => GetTree().ReloadCurrentScene();
+        Hud.MenuPressed += OpenMenu;
+        Menus = new Menus(this);
+        _inspector = new Inspector(this, _ants);
+        AddChild(_inspector);
+
+        if (Sim.TutorialStep >= 0)
+        {
+            _tutorial = new Tutorial(Sim);
+            _tutorial.Resume();
+        }
 
         foreach (string arg in OS.GetCmdlineUserArgs())
         {
             if (!arg.StartsWith("--shots=")) continue;
-            _shotMode = true;
             _started = true;
             AddChild(new ShotDirector(this, arg.Substring("--shots=".Length)));
         }
-        if (!_shotMode) Hud.ShowTitle();
+        if (_shotMode) return;
+        if (skipTitle) Begin();
+        else Menus.Title();
+    }
+
+    // ---------- starting, saving and leaving ----------
+
+    /// <summary>Start playing the colony on screen; a new colony gets its place in the lineage.</summary>
+    private void Begin()
+    {
+        if (Sim.LineageId == 0 || Lineage.Find(Sim.LineageId) == null)
+        {
+            if (Sim.Generation == 1 && Sim.TutorialStep < 0)
+                Sim.ColonyName = Lineage.Colonies.Count == 0 ? "The first colony" : Lineage.NewName(Sim.Seed);
+            Lineage.Found(Sim);
+            LineageStore.Save(Lineage);
+        }
+        _started = true;
+        Hud.CloseModal();
+        SaveNow(quiet: true);
+        if (Sim.Report != null) _reportShown = false;
+    }
+
+    public void StartNewColony()
+    {
+        if (!_started && Sim.Time == 0 && Sim.TutorialStep < 0) { Begin(); return; }
+        Reload(Sim.CreateDefault(Session.NewSeed()));
+    }
+
+    public void StartTutorial() => Reload(Tutorial.NewColony(Session.NewSeed()));
+
+    public void ContinueSaved()
+    {
+        var sim = SaveSlot.Read(out string? error);
+        if (sim == null) { Hud.Toast(error ?? "Could not load.", error: true); Menus.Title(); return; }
+        Reload(sim);
+    }
+
+    private void Reload(Sim next)
+    {
+        Session.Next = next;
+        Session.SkipTitle = true;
+        GetTree().ReloadCurrentScene();
+    }
+
+    public void SaveNow(bool quiet = false)
+    {
+        if (_shotMode || !_started || Sim.GameOver != null) return;
+        Lineage.Update(Sim.LineageId, Sim);
+        LineageStore.Save(Lineage);
+        string? error = SaveSlot.Write(Sim);
+        if (error != null) Hud.Toast(error, error: true);
+        else if (!quiet) Hud.Toast("Colony saved");
+    }
+
+    public void Resume() => Hud.CloseModal();
+
+    public void QuitToTitle()
+    {
+        Session.Next = null;
+        Session.SkipTitle = false;
+        GetTree().ReloadCurrentScene();
+    }
+
+    public void Quit()
+    {
+        Settings.Save();
+        GetTree().Quit();
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest) SaveNow(quiet: true);
+    }
+
+    private void OpenMenu()
+    {
+        if (_shotMode || !_started) return;
+        if (Hud.ModalOpen) Hud.ModalBack?.Invoke();
+        else Menus.Pause();
+    }
+
+    // ---------- the year, daughters, the end ----------
+
+    public void ContinueYear()
+    {
+        Sim.Report = null;
+        _reportShown = false;
+        Hud.CloseModal();
+        SaveNow(quiet: true);
+    }
+
+    public void FollowDaughter(Daughter d)
+    {
+        Lineage.Update(Sim.LineageId, Sim);
+        var (sim, _) = Lineage.Follow(Sim.LineageId, d, Session.NewSeed());
+        LineageStore.Save(Lineage);
+        SaveSlot.Write(sim);
+        Reload(sim);
+    }
+
+    /// <summary>The colony's whole life as one report, for choosing a daughter after it is lost.</summary>
+    public YearReport LifeReport() => new()
+    {
+        Year = Sim.Year, QueensFlown = Sim.QueensFlown, PeakColony = Sim.PeakColony, CellsDug = Sim.CellsDug,
+        FoodGathered = Sim.FoodGathered, AntsLost = Sim.WorkersDied, BroodLost = Sim.BroodDrowned,
+        SpidersDrivenOff = Sim.SpidersDrivenOff,
+    };
+
+    private void OnGameOver()
+    {
+        _gameOverShown = true;
+        Lineage.Update(Sim.LineageId, Sim, $"Lost in year {Sim.Year}: {Sim.GameOver}");
+        LineageStore.Save(Lineage);
+        SaveSlot.Delete();
+        Hud.HideGuide();
+        Menus.GameOver();
     }
 
     private void BuildEnvironment()
@@ -150,12 +292,43 @@ public partial class Main : Node3D
         Weather.Update(delta);
         _surface.ShowSeason(Sim);
         Hud.Show(Sim, _tool, _speed, _brush);
-        if (!_shotMode) _sfx.Update(Sim, delta);
+        Hud.SetHintVisible(Settings.Tips && !_shotMode);
+        if (!_shotMode)
+        {
+            _sfx.Update(Sim, delta);
+            _music.Update(Sim, delta, _started);
+        }
         if (_painting && running) PaintAt(GetViewport().GetMousePosition());
+        _inspector.Update(running);
 
-        if (_shotMode) return;
-        if (Sim.Report != null && !Hud.ModalOpen) Hud.ShowReport(Sim.Report);
-        if (Sim.GameOver != null && !_gameOverShown) { _gameOverShown = true; Hud.ShowGameOver(Sim); }
+        if (_shotMode || !_started) return;
+        UpdateTutorial();
+        if (Sim.Season != _lastSeason)
+        {
+            _lastSeason = Sim.Season;
+            if (Settings.Autosave && Sim.GameOver == null && Sim.Report == null) { SaveNow(quiet: true); Hud.Toast("Autosaved"); }
+        }
+        if (Sim.Report != null && !_reportShown && !Hud.ModalOpen)
+        {
+            _reportShown = true;
+            Lineage.Update(Sim.LineageId, Sim);
+            SaveNow(quiet: true);
+            Menus.Report(Sim.Report);
+        }
+        if (Sim.GameOver != null && !_gameOverShown) OnGameOver();
+    }
+
+    private void UpdateTutorial()
+    {
+        if (_tutorial == null || !_tutorial.Active || Sim.GameOver != null) { Hud.HideGuide(); return; }
+        if (!Hud.ModalOpen) _tutorial.Update();
+        var step = _tutorial.Current;
+        if (step == null) { Hud.HideGuide(); return; }
+        if (Hud.ModalOpen) { Hud.HideGuide(); return; }
+        Hud.ShowGuide($"Tutorial · step {_tutorial.Index + 1} of {_tutorial.Steps.Count}", step.Title, step.Text,
+            next: step.Done == null,
+            onNext: () => _tutorial.Advance(),
+            onSkip: () => { _tutorial.Finish(); Hud.Toast("Tutorial skipped. The garden is yours."); });
     }
 
     /// <summary>One simulation tick plus the view updates that follow it.</summary>
@@ -201,8 +374,21 @@ public partial class Main : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
+        {
+            if (_inspector.Picked) _inspector.Clear();
+            else OpenMenu();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (!_started || Hud.ModalOpen) return;
         if (e is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
         {
+            if (_tool == Tool.Look)
+            {
+                if (mb.Pressed) _inspector.PickAt(mb.Position);
+                return;
+            }
             _painting = mb.Pressed;
             _erasing = mb.ShiftPressed;
             if (mb.Pressed) PaintAt(mb.Position);
@@ -217,13 +403,18 @@ public partial class Main : Node3D
                 case Key.Key4: _tool = Tool.Trail; break;
                 case Key.Key5: _tool = Tool.Avoid; break;
                 case Key.Key6: _tool = Tool.Cancel; break;
+                case Key.Key7: _tool = Tool.Look; break;
                 case Key.R: if (!Sim.Raining) Sim.StartRain(30); break;
                 case Key.T: _overlay.ShowScent = !_overlay.ShowScent; break;
+                case Key.F: _inspector.ToggleFollow(); break;
+                case Key.Q: _inspector.PickQueen(); break;
                 case Key.Space: _speed = _speed == 0 ? 1 : 0; break;
                 case Key.Equal or Key.KpAdd: _speed = Mathf.Min(3, _speed + 1); break;
                 case Key.Minus or Key.KpSubtract: _speed = Mathf.Max(0, _speed - 1); break;
                 case Key.Bracketleft: _brush = Mathf.Max(0, _brush - 1); break;
                 case Key.Bracketright: _brush = Mathf.Min(4, _brush + 1); break;
+                case Key.F5: SaveNow(); break;
+                case Key.F9: if (SaveSlot.Exists) ContinueSaved(); break;
             }
         }
     }

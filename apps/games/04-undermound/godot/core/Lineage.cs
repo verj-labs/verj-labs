@@ -125,6 +125,13 @@ public sealed class Lineage
         return list;
     }
 
+    /// <summary>A name not yet used in the family, for a colony founded from scratch.</summary>
+    public string NewName(int seed)
+    {
+        var rng = new Rng((ulong)seed * 0x2545F4914F6CDD1DUL + 5);
+        return PickName(rng, new HashSet<string>(Colonies.Select(c => c.Name))) + " colony";
+    }
+
     private static string PickName(Rng rng, HashSet<string> used)
     {
         for (int tries = 0; tries < 50; tries++)

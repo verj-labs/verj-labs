@@ -14,7 +14,7 @@ public partial class SoilView : Node3D
     private World _world = null!;
     private MeshInstance3D[] _chunks = null!;
     private int[] _built = null!;
-    private StandardMaterial3D _material = null!;
+    private ShaderMaterial _material = null!;
 
     private readonly List<Vector3> _v = new();
     private readonly List<Vector3> _n = new();
@@ -26,15 +26,7 @@ public partial class SoilView : Node3D
         _chunks = new MeshInstance3D[world.ChunksX * world.ChunksY];
         _built = new int[_chunks.Length];
         System.Array.Fill(_built, -1);
-        _material = new StandardMaterial3D
-        {
-            VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true,
-            Roughness = 0.95f,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-            AlbedoTexture = GrainTexture(),
-            Uv1Triplanar = true,
-            Uv1Scale = new Vector3(0.35f, 0.35f, 0.35f),
-        };
+        _material = new ShaderMaterial { Shader = new Shader { Code = SoilShader } };
         for (int k = 0; k < _chunks.Length; k++)
         {
             _chunks[k] = new MeshInstance3D
@@ -59,20 +51,81 @@ public partial class SoilView : Node3D
         }
     }
 
-    private static NoiseTexture2D GrainTexture()
-    {
-        var gradient = new Gradient();
-        gradient.SetColor(0, new Color(0.78f, 0.78f, 0.78f));
-        gradient.SetColor(1, new Color(1.12f, 1.12f, 1.12f));
-        return new NoiseTexture2D
-        {
-            Width = 256,
-            Height = 256,
-            Seamless = true,
-            ColorRamp = gradient,
-            Noise = new FastNoiseLite { Frequency = 0.08f, FractalOctaves = 4 },
-        };
+    /// <summary>
+    /// Soil detail drawn per pixel: fine grain, crumbs, pebbles and a little lit relief on the
+    /// cut face, plus broad variation that hides the cell grid. The vertex colour carries the
+    /// soil layer, strata and depth.
+    /// </summary>
+    private const string SoilShader = @"
+shader_type spatial;
+render_mode cull_disabled;
+varying vec3 wpos;
+
+void vertex() {
+    wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+float hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int k = 0; k < 4; k++) { v += a * vnoise(p); p = p * 2.03 + 7.1; a *= 0.5; }
+    return v;
+}
+
+// Distance to the nearest pebble centre (a cheap cellular noise).
+float pebbles(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    float d = 1.0;
+    for (int y = -1; y <= 1; y++)
+    for (int x = -1; x <= 1; x++) {
+        vec2 g = vec2(float(x), float(y));
+        vec2 o = vec2(hash(i + g), hash(i + g + 17.0)) * 0.8 + 0.1;
+        d = min(d, length(g + o - f));
     }
+    return d;
+}
+
+float height(vec2 p) {
+    float stones = 1.0 - smoothstep(0.05, 0.3, pebbles(p * 2.6));
+    return fbm(p * 3.5) * 0.65 + stones * 0.45;
+}
+
+void fragment() {
+    vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+    vec3 an = abs(wn);
+    vec2 p = an.y > 0.7 ? wpos.xz : (an.x > 0.7 ? wpos.zy : wpos.xy);
+    float h = height(p);
+    float broad = fbm(p * 0.7 + 3.0);
+    vec3 col = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));
+    col *= 0.74 + 0.42 * h + 0.22 * (broad - 0.5);
+    // Light and dark crumbs.
+    float c = hash(floor(p * 34.0));
+    if (c > 0.965) col *= 1.35;
+    else if (c < 0.03) col *= 0.6;
+    ALBEDO = col;
+    ROUGHNESS = 0.93;
+    SPECULAR = 0.25;
+    // Relief on the cut face: tilt the normal along the height field.
+    if (an.z > 0.7) {
+        float e = 0.015;
+        float hx = height(p + vec2(e, 0.0)) - h;
+        float hy = height(p + vec2(0.0, e)) - h;
+        vec3 n = normalize(vec3(-hx / e * 0.035, -hy / e * 0.035, 1.0) * vec3(1.0, 1.0, sign(wn.z)));
+        NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+    }
+}";
 
     private void BuildChunk(int k)
     {

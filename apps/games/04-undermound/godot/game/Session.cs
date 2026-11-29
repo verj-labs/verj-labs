@@ -75,6 +75,25 @@ public static class SaveSlot
     }
 }
 
+/// <summary>The lineage, kept in user://lineage.json.</summary>
+public static class LineageStore
+{
+    private const string Path = "user://lineage.json";
+
+    public static Lineage Load()
+    {
+        if (!FileAccess.FileExists(Path)) return new Lineage();
+        using var f = FileAccess.Open(Path, FileAccess.ModeFlags.Read);
+        return f == null ? new Lineage() : Lineage.FromJson(f.GetAsText());
+    }
+
+    public static void Save(Lineage lineage)
+    {
+        using var f = FileAccess.Open(Path, FileAccess.ModeFlags.Write);
+        f?.StoreString(lineage.ToJson());
+    }
+}
+
 /// <summary>Player settings, kept in user://settings.cfg, and the audio buses they control.</summary>
 public static class Settings
 {
