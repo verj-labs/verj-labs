@@ -73,8 +73,18 @@ dotnet build              # compile the C#
 godot --path .            # or open project.godot in the Godot editor and press F5
 ```
 
-When exporting, add `*.json` to the export's "include non-resource files" filter so the content
-packs ship with the game.
+### Build the Mac app
+
+`godot/export_presets.cfg` has a macOS preset: a universal app (Apple Silicon and Intel), ad-hoc
+signed, with the content packs included. With the Godot 4.7 .NET export templates installed:
+
+```bash
+cd godot
+godot --headless --export-release "macOS" ../out/Quiverhold-macOS.zip
+```
+
+The app is not notarized (that needs an Apple Developer account), so the first time macOS asks,
+right-click the app and choose Open, or run `xattr -cr Quiverhold.app`.
 
 | Control | Does |
 |---|---|
