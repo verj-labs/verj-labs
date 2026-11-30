@@ -34,8 +34,6 @@ yarn-error.log*
 !.env.example
 !**/.env.example
 
-# marketing pipeline output
-marketing/runs/
 
 # vercel
 .vercel
@@ -45,3 +43,6 @@ marketing/runs/
 next-env.d.ts
 .taste-skill/
 .next-*/
+
+# marketing workspace (local only)
+marketing/
