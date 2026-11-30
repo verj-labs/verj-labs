@@ -7,6 +7,10 @@ public sealed partial class Sim
 {
     private float _spiderTimer;
 
+    /// <summary>Hold the spider back for at least this long; a negative value lets it come as normal again.</summary>
+    public void DelaySpider(float seconds) =>
+        _spiderTimer = seconds < 0 ? MathF.Min(_spiderTimer, SimConfig.SpiderFirstSeconds) : MathF.Max(_spiderTimer, seconds);
+
     public bool SpiderAbout => Spiders.Exists(s => !s.Gone && s.State != SpiderState.Leaving);
 
     private void UpdateSpiders(float dt)
@@ -57,7 +61,7 @@ public sealed partial class Sim
         foreach (var a in Ants)
         {
             if (a.Dead || !InReach(a, World, s.X)) continue;
-            if (a.Caste == Caste.Soldier) { bites += SimConfig.SoldierBitePerSecond; soldier ??= a; }
+            if (a.Caste == Caste.Soldier) { bites += SoldierBite; soldier ??= a; }
             else if (a.Id != s.PreyId) bites += SimConfig.WorkerBitePerSecond;
         }
         s.Fighting = soldier != null;

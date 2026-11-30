@@ -4,6 +4,7 @@ public enum AntJob : byte
 {
     Idle, ToDig, Digging, CarrySoil, DropSoil, ForageOut, CarryFood, ReturnHome, Resting,
     Nursing, Guarding, Fighting, AlateWaiting, ToFlight, Flying,
+    Landing,   // the founding queen coming down after her wedding flight
 }
 
 public enum Carry : byte { None, Soil, Food }
@@ -22,6 +23,7 @@ public sealed class Ant
     public int TargetX;       // surface column to drop soil at
     public float Timer;
     public float Submerged;
+    public float Waited;      // seconds held up at the edge of deep water
     public float Chill;       // seconds spent in freezing soil or air
     public float Hp = 1f;
     public float Flight;      // seconds in the air on the nuptial flight

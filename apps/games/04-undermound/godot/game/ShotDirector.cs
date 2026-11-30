@@ -20,6 +20,17 @@ public partial class ShotDirector : Node
 
     private const int FramesPerShot = 10;
 
+    /// <summary>Stop after this many shots (--shots-limit=N), for a quick look at a change.</summary>
+    private static int Limit
+    {
+        get
+        {
+            foreach (string a in OS.GetCmdlineUserArgs())
+                if (a.StartsWith("--shots-limit=") && int.TryParse(a.Substring(14), out int n)) return n;
+            return int.MaxValue;
+        }
+    }
+
     public ShotDirector(Main main, string dir)
     {
         _main = main;
@@ -35,13 +46,15 @@ public partial class ShotDirector : Node
     {
         DirAccess.MakeDirRecursiveAbsolute(_dir);
         _main.Pause();
+        if (Sim.Founding != FoundingStage.None) { FoundingScript(); return; }
         Sim.Priorities.Soldiers = 0.15f;
         Sim.NextRainIn = 700;   // give the scripted player time to dig the sump before the first rain
-        DigPlan(Sim);
+        Plans.GoodNest(Sim);
+        _main.Lineage.Found(Sim);   // in memory only: screenshot mode never saves
 
         Shot("01-title", () =>
         {
-            _main.Hud.ShowTitle();
+            _main.Menus.Title();
             Frame(new Vector3(0, -14, 0), 92, -3, bar: false);
         });
         Shot("02-digging", () =>
@@ -123,8 +136,123 @@ public partial class ShotDirector : Node
         });
         Shot("13-year-report", () =>
         {
-            if (Sim.Report != null) _main.Hud.ShowReport(Sim.Report);
+            if (Sim.Report != null) _main.Menus.Report(Sim.Report);
             Frame(new Vector3(0, -14, 0), 92, -3, bar: false);
+        });
+        Shot("14-daughters", () =>
+        {
+            if (Sim.Report != null) _main.Menus.Daughters(Sim.Report, () => { });
+        });
+        Shot("15-lineage", () =>
+        {
+            var lin = _main.Lineage;
+            var ds = lin.Daughters(Sim.LineageId, Sim.Report ?? new YearReport(), 5);
+            lin.Update(Sim.LineageId, Sim);
+            var (child, childId) = lin.Follow(Sim.LineageId, ds[0], 77);
+            child.QueensFlown = 9; child.PeakColony = 180;
+            lin.Update(childId, child);
+            var gc = lin.Daughters(childId, new YearReport { FoodGathered = 2600, CellsDug = 300, SpidersDrivenOff = 3, PeakColony = 200, AntsLost = 12 }, 9);
+            var (grand, grandId) = lin.Follow(childId, gc[Math.Min(1, gc.Count - 1)], 78);
+            lin.Update(grandId, grand);
+            Sim.LineageId = 1;
+            _main.Menus.LineageScreen(() => { });
+        });
+        Shot("16-pause", () => _main.Menus.Pause());
+        Shot("17-settings", () => _main.Menus.SettingsScreen(() => { }));
+        Shot("18-inspector", () =>
+        {
+            _main.Hud.CloseModal();
+            _main.FastForward(SeasonTime(Season.Spring, 0.35f) + Sim.YearLength - Sim.Time);
+            Ant? pick = null;
+            foreach (var a in Sim.Ants)
+                if (a.Carrying == Carry.Food && W.Y(a.Cell) > 3) { pick = a; break; }
+            pick ??= Sim.Ants.Count > 0 ? Sim.Ants[0] : null;
+            if (pick != null)
+            {
+                _main.Inspector.Pick(pick.Id, follow: false);
+                var at = Layout.AntSpot(W, pick.Cell);
+                Frame(at + new Vector3(0, 1.2f, 0), 16, -4, bar: true);
+            }
+        });
+        Shot("19-tutorial", () =>
+        {
+            _main.Inspector.Clear();
+            var tut = new Tutorial(Sim);
+            var step = tut.Steps[3];
+            _main.Hud.ShowGuide($"Tutorial · step 4 of {tut.Steps.Count}", step.Title, step.Text, false, () => { }, () => { });
+            Frame(new Vector3(0, -12, 0), 62, -3, bar: true);
+        });
+    }
+
+    /// <summary>The opening of a new game: the founding queen, then the first weeks of her colony.</summary>
+    private void FoundingScript()
+    {
+        _main.Lineage.Found(Sim);
+        bool planned = false;
+        void Until(Func<bool> done, float maxSeconds)
+        {
+            int guard = (int)(maxSeconds / SimConfig.TickSeconds);
+            while (!done() && guard-- > 0)
+            {
+                Sim.Step();
+                if (!planned && Sim.Founding == FoundingStage.None) { planned = true; Plans.AfterFounding(Sim); }
+            }
+            _main.FastForward(0);
+        }
+        Vector3 Queen() => _main.Inspector.Picked ? _main.FounderPosition() : Layout.AntSpot(W, Sim.QueenCell);
+        Shot("f01-landing", () =>
+        {
+            _main.Inspector.Pick(Sim.FounderId, follow: false);
+            _main.StepFor(2.5f);
+            Frame(_main.FounderPosition() + new Vector3(0, -1.5f, 0), 11, -8, bar: false);
+        });
+        Shot("f02-wings", () =>
+        {
+            Until(() => Sim.Founding == FoundingStage.Digging, 10);
+            _main.StepFor(1.5f);
+            Frame(_main.FounderPosition() + new Vector3(0.4f, 0.6f, 0), 7, -14, dof: true, bar: false);
+        });
+        Shot("f03-digging", () =>
+        {
+            Until(() => Sim.CellsDug >= 6, 120);
+            _main.StepFor(1);
+            var tut = new Tutorial(Sim);
+            var step = tut.Steps[1];
+            _main.Hud.ShowGuide($"Tutorial · step 2 of {tut.Steps.Count}", step.Title, step.Text, false, () => { }, () => { });
+            Frame(Layout.CellCentre(Ex, 6) + new Vector3(0, 0, 0), 22, -4, bar: true);
+        });
+        Shot("f04-sealed", () =>
+        {
+            _main.Hud.HideGuide();
+            Until(() => Sim.Founding == FoundingStage.Sealed && Sim.Brood.Count >= 6, 240);
+            _main.StepFor(1);
+            Frame(Queen() + new Vector3(0, 0.8f, 0), 9, -4, bar: false);
+        });
+        Shot("f05-born", () =>
+        {
+            Until(() => Sim.Founding == FoundingStage.None, 240);
+            _main.Inspector.Clear();
+            _main.StepFor(3);
+            _main.Hud.Toast("Journal: The colony is born");
+            Frame(new Vector3(0, -6, 0), 34, -4, bar: true);
+        });
+        Shot("f06-journal", () =>
+        {
+            Until(() => false, 420);
+            _main.Menus.Journal(() => { });
+        });
+        Shot("f07-storm", () =>
+        {
+            _main.Hud.CloseModal();
+            Until(() => Sim.StormComing && Sim.StormIn < 40, Sim.YearLength);
+            Frame(new Vector3(0, -8, 0), 58, -4, bar: true);
+        });
+        Shot("f08-windfall", () =>
+        {
+            Until(() => Sim.WindfallNews, Sim.YearLength);
+            _main.StepFor(2);
+            float x = Sim.WindfallX - SimConfig.Width / 2f;
+            Frame(new Vector3(x, 1.2f, 0), 16, -10, bar: true);
         });
     }
 
@@ -162,49 +290,6 @@ public partial class ShotDirector : Node
         return best;
     }
 
-    /// <summary>
-    /// A sensible nest: a gallery to a big granary on the left, a deep shaft to a nursery with a
-    /// sump below it, and a store branch on the right.
-    /// </summary>
-    private static void DigPlan(Sim sim)
-    {
-        int ex = Ex;
-        DigLine(sim, ex - 6, 13, ex - 22, 22);
-        for (int y = 20; y <= 25; y++)
-        for (int x = ex - 34; x <= ex - 22; x++) sim.PaintDig(x, y, 0, true);
-        for (int y = 20; y <= 25; y++)
-        for (int x = ex - 34; x <= ex - 22; x++) sim.PaintRoom(x, y, 0, Room.Store);
-        for (int y = 14; y <= 31; y++) sim.PaintDig(ex, y, 0, true);
-        for (int y = 32; y <= 35; y++)
-        for (int x = ex - 7; x <= ex + 7; x++) sim.PaintDig(x, y, 0, true);
-        for (int y = 33; y <= 35; y++)
-        for (int x = ex - 7; x <= ex + 7; x++) sim.PaintRoom(x, y, 0, Room.Nursery);
-        // The sump: a pit below the far end of the nursery that the water reaches first.
-        for (int y = 36; y <= 41; y++) sim.PaintDig(ex + 7, y, 0, true);
-        for (int y = 40; y <= 42; y++)
-        for (int x = ex + 5; x <= ex + 12; x++) sim.PaintDig(x, y, 0, true);
-        DigLine(sim, ex + 12, 6, ex + 26, 12);
-        for (int y = 11; y <= 14; y++)
-        for (int x = ex + 26; x <= ex + 34; x++) sim.PaintDig(x, y, 0, true);
-        for (int y = 12; y <= 14; y++)
-        for (int x = ex + 26; x <= ex + 34; x++) sim.PaintRoom(x, y, 0, Room.Store);
-    }
-
-    /// <summary>Order a tunnel from one cell to another as a connected staircase.</summary>
-    private static void DigLine(Sim sim, int x0, int y0, int x1, int y1)
-    {
-        int x = x0, y = y0;
-        sim.PaintDig(x, y, 0, true);
-        while (x != x1 || y != y1)
-        {
-            float tx = x1 == x0 ? 1 : (float)(x - x0) / (x1 - x0);
-            float ty = y1 == y0 ? 1 : (float)(y - y0) / (y1 - y0);
-            if (x != x1 && (tx <= ty || y == y1)) x += Math.Sign(x1 - x0);
-            else y += Math.Sign(y1 - y0);
-            sim.PaintDig(x, y, 0, true);
-        }
-    }
-
     public override void _Process(double delta)
     {
         if (_wait > 0)
@@ -214,7 +299,7 @@ public partial class ShotDirector : Node
             return;
         }
         _index++;
-        if (_index >= _steps.Count)
+        if (_index >= _steps.Count || _index >= Limit)
         {
             GD.Print($"Done: year {Sim.Year}, {Sim.Ants.Count} ants, {Sim.QueensFlown} queens flown, game over: {Sim.GameOver ?? "no"}");
             GetTree().Quit();

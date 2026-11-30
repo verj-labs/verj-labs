@@ -136,6 +136,14 @@ public sealed class World
         if (ly == ChunkSize - 1 && cy < ChunksY - 1) ChunkVersion[(cy + 1) * ChunksX + cx]++;
     }
 
+    /// <summary>After loading: everything counts as changed, so the view and the flow fields rebuild.</summary>
+    public void MarkAllChanged()
+    {
+        LayoutVersion++;
+        OrdersVersion++;
+        for (int c = 0; c < ChunkVersion.Length; c++) ChunkVersion[c]++;
+    }
+
     /// <summary>Surface columns where a tunnel opens to the surface.</summary>
     public IEnumerable<int> Openings()
     {

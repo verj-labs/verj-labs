@@ -4,10 +4,18 @@ config_version=5
 [application]
 
 config/name="Undermound"
+config/version="0.4.0-beta"
+config/description="A colony sim inside a living glass ant farm."
+config/icon="res://icon.png"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Undermound"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 
 [display]
+
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 
 window/size/viewport_width=1600
 window/size/viewport_height=900
@@ -17,6 +25,8 @@ window/size/viewport_height=900
 project/assembly_name="Undermound"
 
 [rendering]
+
+textures/vram_compression/import_etc2_astc=true
 
 renderer/rendering_method="forward_plus"
 anti_aliasing/quality/msaa_3d=2

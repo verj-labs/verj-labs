@@ -121,10 +121,19 @@ and what share of new brood is raised as **soldiers** (0–40%).
 
 ### 6.1 The queen
 
+- **Founding (every new colony):** she lands after her wedding flight, breaks off her wings, digs a
+  small chamber alone (twice as fast as a worker, carrying every crumb of soil up herself), seals
+  herself in once 4 nursery cells are dug, and lays a first clutch of 8 that she raises on 22 food of
+  body reserves, tending them like three nurses. The first workers hatch about 3.5 minutes in; she
+  then settles as the colony's queen. Rain waits 7 minutes and the spider 15 for a new colony.
+
 - She settles in the **deepest dry nursery cell**, and moves when it gets wet. If every nursery
   cell floods, workers carry her to the deepest dry tunnel anywhere.
-- She lays an egg every 8 s while it is warm enough (her cell at 10°C or more, not winter), the
-  nursery has room (2 brood per nursery cell) and there is food (1 per egg, 3 for a queen egg).
+- She lays an egg every 8 s while it is warm enough (her cell **and the air** at 10°C or more, not
+  winter), the nursery has room (2 brood per nursery cell) and there is food (1 per egg, 3 for a
+  queen egg) **beyond a reserve** (a fifth of the store, but never more than 2 + a quarter food per
+  ant). So she holds back when food runs low,
+  and stops as autumn cools, and the colony goes into winter no bigger than its granary.
 - **She can die:** 30 s under water drowns her; a winter spent in freezing soil kills her. Either
   ends the game. Everything in the design protects her or threatens her.
 
@@ -143,15 +152,17 @@ and what share of new brood is raised as **soldiers** (0–40%).
 |---|---|---|
 | **Worker** | Most brood | Digs, forages, nurses, rests. Eats 0.004 food/s. |
 | **Soldier** | The soldier share of new brood | Guards the ground around the entrance, fights the spider. 10 hit points; eats 1.5×. Stays in during winter and rain. |
-| **Winged queen (alate)** | In early summer, when the colony has 40+ ants and the store is 40% full, some brood is raised as queens (up to 12 at once) | Waits in the nursery, eats 2×, then flies on the nuptial flight. |
+| **Winged queen (alate)** | In early summer, when the colony has 40+ ants, some brood is raised as queens (up to 12 at once), when there is food to pay for a queen egg above the reserve | Waits in the nursery, eats 2×, then flies on the nuptial flight. |
 
 ### 6.4 Food
 
 - Food appears on the surface: **berries** (summer), **crumbs**, **seeds** (autumn, larger piles),
   and the **body of a spider** your soldiers killed (60 food).
 - New food appears every 25–50 s, faster in summer, slower in autumn, **never in winter**.
-- Capacity: 15 plus 4 per store cell. A store that is too small is the classic first-winter death.
-- **Winter appetite:** dormant ants eat 15% as much, and starve that much slower too.
+- Capacity: 25 plus 4 per store cell. A store that is too small is the classic first-winter death.
+- **Appetite follows the air:** ants are cold-blooded and eat less as it cools, from full appetite
+  at 10°C down to the winter rate at 2°C; all winter they eat **10%** as much (diapause), and
+  starve that much slower too. A granary filled by mid-autumn lasts the winter.
 
 ### 6.5 Foraging and scent
 
@@ -189,6 +200,10 @@ summer, but deep is also where water ends up. **Depth against water is the centr
 | **Famine** | No food in winter; too little store capacity. | Dig stores; set foragers high in autumn. |
 | **Wolf spider** | Appears from the edge every 4–7 minutes outside winter, hunts the nearest ant on the surface, holds it, eats it, hunts again. Leaves after three meals, after 100 s, or when bitten down to 40% health. Never enters the tunnels. | Soldiers bite back (4 damage/s each against 40 health); workers nip weakly. Alarm keeps foragers home. Kill it and its body feeds the colony. |
 
+**Each year also brings one storm** (late spring to mid summer, announced a minute ahead, 1.8× the
+rain for 45 s) **and one windfall** (a 260-food picnic crumb at least 35 cells from the nest, in
+summer: worth a painted trail).
+
 Later threats (planned): **rival colony** raids, **beetle larvae** that dig in, **drought**
 (food and water scarce), the **garden owner** (a lawnmower that shakes the ground; a hose that
 floods everything), **antlion pits** in sandy homes.
@@ -199,8 +214,9 @@ floods everything), **antlion pits** in sandy homes.
   to stay dry in rain and melt.
 - **Where does the water go?** Every shaft is a drain. A sump below the nursery, a side pocket
   at the bottom of the main shaft, a raised mound: plumbing is half the game.
-- **How big is the granary?** A colony of 200 needs about 200 food for one winter at the
-  winter appetite. That is 50 store cells.
+- **How big is the granary?** A colony of 250 eats about 110 food in a winter at the winter
+  appetite, plus what it eats while autumn cools. A store of 250–300 (60–70 store cells) filled
+  by mid-autumn gets it through; in the second year the colony is bigger and needs more.
 - **How many soldiers?** Each soldier eats 1.5× and does no work; too few and the spider takes a
   forager every 10 seconds while it stays.
 - **How many nurses?** Faster brood means more ants by summer, which means queens.
@@ -213,15 +229,29 @@ floods everything), **antlion pits** in sandy homes.
 - **A year ends** when the next spring begins: a report shows queens flown, the largest colony,
   cells dug, food gathered, spiders driven off and losses. Then the colony goes on.
 - **Score:** winged queens flown is the measure of a good year.
+- **The field journal (J):** 15 milestones in the order a colony reaches them; the next one is
+  always on screen with its progress, and the journal shows how close the year is to each
+  daughter trait.
 
-### The lineage (meta progression, planned)
+### The lineage (built in 0.3)
 
-Every winged queen that flies is a possible next colony. After a year, you choose one of your
-daughters to follow into a **new home** (a new map), and she brings a **trait** inherited from
-the colony that raised her (raised in a well-fed colony: lays faster; raised under spider
-pressure: more soldiers; raised in a cold nest: hardier in winter). Over runs you grow a family
-tree of colonies across the garden: a lineage map that is your progress screen and the thing
-players screenshot and share.
+Every winged queen that flies is a possible next colony. After a year (or when a colony is lost,
+if its daughters flew), you may follow one of **up to three daughters** into a **new garden** (a
+new seed). Each carries a **trait the year earned** by how the colony lived, and inherits up to
+two of her mother's, newest first, three at most:
+
+| Trait | Earned by a year with | Effect |
+|---|---|---|
+| **Swift** | 2,500+ food gathered | Foragers 15% faster on the surface |
+| **Well-fed** | 1,200+ food gathered | The queen lays 25% faster |
+| **Diggers** | 250+ cells dug | Dig 40% faster, move 15% faster in tunnels |
+| **Fierce** | 3+ spiders driven off | Soldiers 30% tougher, bite 25% harder |
+| **Hardy** | No more than a tenth of the peak colony lost | A quarter less winter appetite; resists cold 50% longer |
+| **Swimmers** | 2 or fewer brood drowned | Ants, brood and the queen last 50% longer under water |
+
+The **lineage screen** (title and pause menus) shows the family tree: every colony, its
+generation, the year it reached, queens flown, peak size, traits and fate. It is the progress
+screen and the thing players screenshot and share. A later version draws it as a map of the garden.
 
 ## 11. Species (content plan)
 
@@ -266,11 +296,26 @@ players screenshot and share.
   change; ants (three castes), carried items and brood are drawn with MultiMesh; water, dig
   orders, scent, trails and alarm are small textures read by shaders; the spider and the walk
   cycle are animated in vertex shaders.
-- **Tests:** a console project (`tests/`) runs 35 tests on the core without the engine: digging,
+- **Saving:** `Sim.Save` writes every value that changes (the world, ants, brood, spiders,
+  timers, the random generator, the tutorial step, the lineage link) in a small versioned binary
+  format; a test checks that a loaded game plays on byte for byte like the saved one. One slot,
+  written to a temporary file first, autosaved every season and on quit. The lineage is JSON.
+- **The soil** is drawn per pixel: a shader samples a map of the soil layers through a noise
+  warp (crisp, ragged layer edges at any zoom) and adds grain, crumbs, pebbles and relief.
+- **Music** is composed in code at start-up on a background thread (plucked strings, pads,
+  bells, bass, a small reverb), one loop per season plus a tension layer; loops are seamless.
+- **Tests:** a console project (`tests/`) runs 52 tests on the core without the engine: digging,
   flow fields, foraging, scent, trails and flags, brood, care, castes, seasons, temperature,
-  frost, rain, sumps, melt, the spider and soldiers, the flight, game over and the year report.
+  frost, rain, sumps, melt, the spider and soldiers, the flight, game over, the year report,
+  balance (a good nest's first year without starvation), saving, traits, the lineage, the tutorial,
+  the founding (timing, a missing chamber, saving mid-founding), the journal and the yearly events.
+- **Balance tool:** `tools/balance.sh` plays whole years headless for two player profiles over
+  several seeds, season by season; `trace` follows one colony every 30 seconds.
+- **Flow check:** `tools/flow_check.sh` clicks through the real game across scene reloads (new
+  colony, pause, save, title, continue, a year, a daughter, the tutorial) with its own save files.
 - **Screenshots:** `tools/screenshots.sh` plays a scripted year and saves pictures; used to check
   the look from a machine with no display.
+- **Builds:** `tools/export.sh` makes Windows and Linux builds with .NET included.
 - **Unity move (when ready):** copy `core/` into a Unity project as a plain C# assembly (no
   changes beyond namespaces), port the tests to NUnit, rebuild the view with ECS/Entities
   Graphics for the ants and a chunked mesh for the soil. Estimate: 4–6 weeks for parity.
@@ -289,10 +334,12 @@ players screenshot and share.
 | Version | Contents | Status |
 |---|---|---|
 | **0.1 first playable** | Digging, mound, foraging with scent, food store, nursery, queen and brood, rain and flooding, the 3D ant farm and garden, HUD, tests, screenshots | Done |
-| **0.2 a full year** | Four seasons and temperature with depth, winter diapause, snow and spring melt; priorities; nursing and care; soldiers; the wolf spider, alarm scent, painted trails and avoid flags; winged queens and the nuptial flight; flood behaviour (ants leave deep water, brood and queen are carried to dry cells); queen death and game over; the year report; title screen; seasonal garden, snow, falling leaves; rounded tunnels; procedural sound; 35 tests | **Done (this build)** |
-| **0.3 vertical slice** | Tutorial year, save and load, follow-an-ant camera, an ant info panel, balance pass with playtesters, recorded sound, the lineage map (first version) | Next |
-| **Steam page** | With 0.3: the camera-rise trailer | |
-| **0.4 demo** | Polish for Next Fest: settings, key rebinding, Steam Deck controls | |
+| **0.2 a full year** | Four seasons and temperature with depth, winter diapause, snow and spring melt; priorities; nursing and care; soldiers; the wolf spider, alarm scent, painted trails and avoid flags; winged queens and the nuptial flight; flood behaviour (ants leave deep water, brood and queen are carried to dry cells); queen death and game over; the year report; title screen; seasonal garden, snow, falling leaves; rounded tunnels; procedural sound; 35 tests | Done |
+| **0.3 beta** | Save and load (autosave, Continue, F5/F9); title, pause, settings and controls menus; the tutorial (the first spring); the lineage (daughters, six traits, family tree); the Look tool, ant info and follow camera; music composed in code; food balance by temperature and a laying reserve; stuck-ant fixes; per-pixel soil; app icon; Windows and Linux builds; balance tool and flow check; 47 tests | Done |
+| **0.4 hook and loop** | The founding opening (queen lands, sheds wings, digs, seals in, first workers); daughters found their colonies the same way; the field journal and always-visible next goal; trait progress; a storm and a windfall each year; dust, thunder, fanfare; the field-guide interface; short years; small-colony balance; 52 tests | **Done (this build)** |
+| **0.5 playtest** | A round of playtests; balance from real play; recorded sound; key rebinding; controller and Steam Deck controls; several save slots | Next |
+| **Steam page** | The camera-rise trailer; GIFs of the flood, the spider, the flight | |
+| **0.6 demo** | Polish for Next Fest: spring and summer in the back garden, ending on the flight | |
 | **Early Access** | 7–10 months from 0.1: 3 species, 3 homes, all threats, peaceful and challenge modes | |
 
 ## 17. Risks

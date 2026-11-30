@@ -9,6 +9,13 @@ public sealed class Rng
 
     public Rng(ulong seed) => _state = seed == 0 ? 0x9E3779B97F4A7C15UL : seed;
 
+    /// <summary>The generator's whole state, for saving and loading a game.</summary>
+    public ulong State
+    {
+        get => _state;
+        set => _state = value == 0 ? 0x9E3779B97F4A7C15UL : value;
+    }
+
     public ulong NextULong()
     {
         _state ^= _state << 13;

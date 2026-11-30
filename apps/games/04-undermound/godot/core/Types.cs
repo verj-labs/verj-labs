@@ -27,6 +27,9 @@ public sealed class YearReport
     public int SpidersDrivenOff;
 }
 
+/// <summary>How far a new colony is through its founding: the queen alone, before her first workers.</summary>
+public enum FoundingStage : byte { None, Landing, Digging, Sealed }
+
 public enum SpiderState : byte { Hunting, Eating, Leaving }
 
 /// <summary>A wolf spider: hunts ants on the surface, never enters the tunnels.</summary>
@@ -42,4 +45,20 @@ public sealed class Spider
     public int PreyId = -1;    // the ant it is holding or chasing
     public bool Gone;
     public bool Fighting;      // soldiers are biting it
+}
+
+/// <summary>
+/// Traits a daughter queen inherits from the colony that raised her (the lineage). A colony
+/// carries up to three: its founding queen's newest trait and the ones her mother passed on.
+/// </summary>
+[System.Flags]
+public enum Trait : uint
+{
+    None = 0,
+    WellFed = 1,     // raised in a well-fed colony: lays faster
+    Hardy = 2,       // raised through a hard winter: eats less and resists the cold
+    Fierce = 4,      // raised under spider pressure: tougher soldiers that bite harder
+    Swift = 8,       // raised by great foragers: faster on the surface
+    Diggers = 16,    // raised in a big nest: digs faster and moves faster in tunnels
+    Swimmers = 32,   // raised through floods: brood and ants last longer under water
 }

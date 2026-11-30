@@ -14,7 +14,7 @@ public sealed partial class Sim
         int width = w.Width, height = w.Height;
 
         float perOpening = 0;
-        if (Raining && !Snowing) perOpening += SimConfig.RainPerOpeningPerSecond;
+        if (Raining && !Snowing) perOpening += SimConfig.RainPerOpeningPerSecond * RainIntensity;
         if (Melting) perOpening += SimConfig.MeltPerOpeningPerSecond;
         if (perOpening > 0)
         {

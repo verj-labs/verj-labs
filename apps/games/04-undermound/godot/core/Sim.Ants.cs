@@ -24,6 +24,12 @@ public sealed partial class Sim
                     break;
             }
         }
+        // Sealed in, the founding queen tends her first brood herself.
+        if (Founding == FoundingStage.Sealed)
+        {
+            var f = FindAnt(FounderId);
+            if (f != null && ToNursery.Dist[f.Cell] == 0) _nurses += (int)SimConfig.FounderCare;
+        }
     }
 
     private void Kill(Ant a, string message)
@@ -37,6 +43,12 @@ public sealed partial class Sim
     private void UpdateAnt(Ant a, float dt)
     {
         if (a.Dead || a.Grabbed) return;
+        if (a.Job == AntJob.Landing)
+        {
+            a.Flight -= dt;
+            if (a.Flight <= 0) Land(a);
+            return;
+        }
         if (a.Job == AntJob.Flying)
         {
             a.Flight += dt;
@@ -48,7 +60,7 @@ public sealed partial class Sim
         if (temp < SimConfig.FreezeTemp)
         {
             a.Chill += dt;
-            if (a.Chill > SimConfig.ChillDeathSeconds) { Kill(a, "An ant froze. Keep the colony deep in winter."); return; }
+            if (a.Chill > ChillDeathSeconds) { Kill(a, "An ant froze. Keep the colony deep in winter."); return; }
         }
         else a.Chill = MathF.Max(0, a.Chill - dt);
 
@@ -58,14 +70,14 @@ public sealed partial class Sim
         {
             speedMul *= SimConfig.WaterSpeedFactor;
             a.Submerged += dt;
-            if (a.Submerged > SimConfig.DrownSeconds) { Kill(a, "An ant drowned."); return; }
+            if (a.Submerged > SimConfig.DrownSeconds * WaterHold) { Kill(a, "An ant drowned."); return; }
         }
         else a.Submerged = MathF.Max(0, a.Submerged - 2 * dt);
 
         if (a.Moving)
         {
             bool surface = World.Y(a.Cell) == 0 && World.Y(a.Next) == 0;
-            a.T += (surface ? SimConfig.SurfaceSpeed : SimConfig.TunnelSpeed) * speedMul * dt;
+            a.T += (surface ? SurfaceSpeed : TunnelSpeed) * speedMul * dt;
             if (a.T < 1f) return;
             a.Cell = a.Next;
             a.Next = -1;
@@ -97,8 +109,19 @@ public sealed partial class Sim
     {
         int n = f.Next(a.Cell, a.Id);
         if (n < 0) return false;
-        // Do not wade from dry ground into deep water; wait at the edge instead.
-        if (World.Water[n] > 0.6f && World.Water[a.Cell] <= 0.6f && a.Job is not (AntJob.Fighting or AntJob.ToFlight)) return true;
+        // Do not wade from dry ground into deep water; wait at the edge instead. An ant that has
+        // waited a while and carries nothing gives up and picks a new job.
+        if (World.Water[n] > 0.6f && World.Water[a.Cell] <= 0.6f && a.Job is not (AntJob.Fighting or AntJob.ToFlight))
+        {
+            a.Waited += SimConfig.TickSeconds;
+            if (a.Waited > SimConfig.GiveUpSeconds && a.Carrying == Carry.None)
+            {
+                a.Waited = 0;
+                a.Job = AntJob.Idle;
+            }
+            return true;
+        }
+        a.Waited = 0;
         Walk(a, n);
         return true;
     }
@@ -133,6 +156,7 @@ public sealed partial class Sim
 
     private void ChooseJob(Ant a)
     {
+        if (IsFounder(a)) { ChooseFounderJob(a); return; }
         if (a.Caste == Caste.Soldier) { a.Job = AntJob.Guarding; return; }
         if (a.Caste == Caste.Alate) { a.Job = FlightUnderway ? AntJob.ToFlight : AntJob.AlateWaiting; return; }
 
@@ -190,19 +214,23 @@ public sealed partial class Sim
         a.FacingX = World.X(target) - World.X(a.Cell);
         a.FacingY = World.Y(target) - World.Y(a.Cell);
         var m = World.Cells[target];
-        World.DigProgress[target] += dt * ColdFactor(TempAt(a.Cell)) / (SimConfig.BaseDigSeconds * World.Hardness(m));
+        float rate = IsFounder(a) ? SimConfig.FounderDigFactor : 1f;
+        World.DigProgress[target] += dt * rate * ColdFactor(TempAt(a.Cell)) / (DigSeconds * World.Hardness(m));
         if (World.DigProgress[target] < 1f) return;
         World.DigProgress[target] = 0;
         World.SetDigOrder(target, false);
         World.SetMaterial(target, CellType.Tunnel);
         CellsDug++;
         DugThisTick = true;
+        DugCells.Add(target);
         a.Carrying = Carry.Soil;
         a.Job = AntJob.CarrySoil;
     }
 
     /// <summary>True on ticks when a cell was dug out (the view plays a sound).</summary>
     public bool DugThisTick;
+    /// <summary>Cells dug out this tick (the view puffs a little dust at each).</summary>
+    public readonly System.Collections.Generic.List<int> DugCells = new();
 
     private int DigTargetNextTo(Ant a)
     {
@@ -358,14 +386,16 @@ public sealed partial class Sim
 
     private void ThinkResting(Ant a, float dt)
     {
+        // The rest timer always runs, so an ant held up on its way (say, at the edge of a flooded
+        // nursery) gives up and picks a new job instead of waiting there for ever.
+        a.Timer -= dt;
+        if (a.Timer <= 0) { a.Job = AntJob.Idle; return; }
         var field = ToNursery.SourceCount > 0 ? ToNursery : HomeField();
         if (field != null && field.Reachable(a.Cell) && field.Dist[a.Cell] > 0)
         {
             Follow(a, field);
             return;
         }
-        a.Timer -= dt;
-        if (a.Timer <= 0) { a.Job = AntJob.Idle; return; }
         MillAbout(a, field);
     }
 

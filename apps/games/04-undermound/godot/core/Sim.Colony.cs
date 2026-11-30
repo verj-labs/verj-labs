@@ -13,12 +13,36 @@ public sealed partial class Sim
 
     // ---------- food and hunger ----------
 
+    /// <summary>
+    /// How hungry the colony is, 0..1. Ants are cold-blooded: as the air cools they slow down
+    /// and eat less, down to the winter rate, so a granary filled in autumn lasts the winter.
+    /// </summary>
+    public float Appetite
+    {
+        get
+        {
+            if (Season == Season.Winter) return WinterRate;   // diapause until spring
+            float t = (SurfaceTemp - SimConfig.DormantTemp) / (SimConfig.ActiveTemp - SimConfig.DormantTemp);
+            t = Math.Clamp(t, 0f, 1f);
+            return WinterRate + (1f - WinterRate) * t;
+        }
+    }
+
+    /// <summary>
+    /// Food the queen keeps in hand before laying: she holds back eggs when the store runs low. A
+    /// fifth of the store, but never more than a few days' food for the ants she has, so a small
+    /// young colony with a big empty granary still grows.
+    /// </summary>
+    public float LayingReserve => MathF.Max(SimConfig.EggFoodCost,
+        MathF.Min(FoodCapacity * SimConfig.LayingReserveShare, 2f + Ants.Count * 0.25f));
+
     private void UpdateColony(float dt)
     {
-        float appetite = Season == Season.Winter ? SimConfig.WinterAppetite : 1f;
+        UpdateFounding();
+        float appetite = Appetite;
         float eaters = 0;
         foreach (var a in Ants)
-            eaters += a.Caste switch
+            if (!IsFounder(a)) eaters += a.Caste switch
             {
                 Caste.Soldier => SimConfig.SoldierFoodFactor,
                 Caste.Alate => SimConfig.AlateFoodFactor,
@@ -49,11 +73,12 @@ public sealed partial class Sim
     private void StarveOne()
     {
         int larva = Brood.FindIndex(b => b.Stage == BroodStage.Larva);
-        if (larva >= 0) { Brood.RemoveAt(larva); Say("A larva starved. Bring in more food."); return; }
+        if (larva >= 0) { Brood.RemoveAt(larva); Starved++; Say("A larva starved. Bring in more food."); return; }
         if (Ants.Count == 0) return;
         var a = Ants[_rng.Range(0, Ants.Count)];
         a.Dead = true;
         WorkersDied++;
+        Starved++;
         Say("An ant starved.");
     }
 
@@ -65,6 +90,12 @@ public sealed partial class Sim
     /// </summary>
     private void PlaceQueen()
     {
+        if (Founding != FoundingStage.None)
+        {
+            var f = FindAnt(FounderId);
+            if (f != null) QueenCell = f.Cell;
+            return;
+        }
         int nursery = DeepestDry(Room.Nursery);
         if (nursery >= 0) { QueenCell = nursery; return; }
         if (World.Water[QueenCell] < 0.3f && World.IsWalkable(QueenCell)) return;
@@ -102,15 +133,15 @@ public sealed partial class Sim
         if (World.Water[QueenCell] > 0.6f)
         {
             _queenWet += dt;
-            if (_queenWet > SimConfig.QueenDrownSeconds * 0.5f) Say("The queen is under water! Drain the nursery!");
-            if (_queenWet > SimConfig.QueenDrownSeconds) { QueenAlive = false; Say("The queen drowned."); }
+            if (_queenWet > SimConfig.QueenDrownSeconds * WaterHold * 0.5f) Say("The queen is under water! Drain the nursery!");
+            if (_queenWet > SimConfig.QueenDrownSeconds * WaterHold) { QueenAlive = false; Say("The queen drowned."); }
         }
         else _queenWet = MathF.Max(0, _queenWet - dt);
 
         if (TempAt(QueenCell) < SimConfig.FreezeTemp)
         {
             _queenCold += dt;
-            if (_queenCold > SimConfig.ChillDeathSeconds * 2) { QueenAlive = false; Say("The queen froze. The nursery was too shallow."); }
+            if (_queenCold > ChillDeathSeconds * 2) { QueenAlive = false; Say("The queen froze. The nursery was too shallow."); }
         }
         else _queenCold = MathF.Max(0, _queenCold - dt);
     }
@@ -119,21 +150,26 @@ public sealed partial class Sim
 
     private void LayEggs(float dt)
     {
+        if (Founding is FoundingStage.Landing or FoundingStage.Digging) return;
+        if (Founding == FoundingStage.Sealed && Brood.Count + Hatched >= SimConfig.FirstClutch) return;
         _eggTimer += dt;
-        if (_eggTimer < SimConfig.EggLaySeconds) return;
+        if (_eggTimer < LaySeconds) return;
         var nursery = NurseryCells();
         bool roomy = Brood.Count < nursery.Count * SimConfig.BroodPerNurseryCell;
         bool dry = World.Water[QueenCell] < SimConfig.WetLevel;
-        bool warm = Season != Season.Winter && TempAt(QueenCell) >= SimConfig.LayingTemp;
+        // She lays only while the air is warm too: as autumn cools she stops, so the colony goes
+        // into winter no bigger than its granary can feed.
+        bool warm = Season != Season.Winter && TempAt(QueenCell) >= SimConfig.LayingTemp
+                    && SurfaceTemp >= SimConfig.LayingTemp;
         var caste = ChooseCaste();
         float cost = caste == Caste.Alate ? SimConfig.AlateEggFoodCost : SimConfig.EggFoodCost;
-        if (nursery.Count == 0 || !roomy || !dry || !warm || Food < cost)
+        if (nursery.Count == 0 || !roomy || !dry || !warm || Food < cost + LayingReserve)
         {
-            _eggTimer = SimConfig.EggLaySeconds * 0.5f;
+            _eggTimer = LaySeconds * 0.5f;
             return;
         }
         int cell = NearQueen(nursery);
-        if (World.Water[cell] >= SimConfig.WetLevel) { _eggTimer = SimConfig.EggLaySeconds * 0.5f; return; }
+        if (World.Water[cell] >= SimConfig.WetLevel) { _eggTimer = LaySeconds * 0.5f; return; }
         _eggTimer = 0;
         Food -= cost;
         Brood.Add(new Brood { Cell = cell, Stage = BroodStage.Egg, Caste = caste, Jitter = _rng.NextFloat() });
@@ -141,9 +177,13 @@ public sealed partial class Sim
 
     private Caste ChooseCaste()
     {
+        // A founding queen's first brood are all small workers; so is a very young colony's.
+        if (Founding != FoundingStage.None || Ants.Count < 10) return Caste.Worker;
         bool alateSeason = Season == Season.Summer && SeasonProgress < 0.75f;
+        // A queen egg costs three times as much, and she lays it only with that much to spare above
+        // her reserve (checked in LayEggs), so a well-fed colony raises queens, whatever its granary size.
         if (alateSeason && Ants.Count >= SimConfig.AlateMinColony && Alates + AlateBrood < SimConfig.MaxAlates
-            && Food >= FoodCapacity * 0.4f && _rng.Chance(SimConfig.AlateChance))
+            && _rng.Chance(SimConfig.AlateChance))
             return Caste.Alate;
         return _rng.Chance(Priorities.Soldiers) ? Caste.Soldier : Caste.Worker;
     }
@@ -156,13 +196,14 @@ public sealed partial class Sim
         return list;
     }
 
-    /// <summary>The nursery cell closest to the queen that still has room, so brood piles around her.</summary>
+    /// <summary>The dry nursery cell closest to the queen that still has room, so brood piles around her.</summary>
     private int NearQueen(List<int> cells)
     {
         int qx = World.X(QueenCell), qy = World.Y(QueenCell);
         int best = cells[0], bestScore = int.MaxValue;
         foreach (int c in cells)
         {
+            if (World.Water[c] >= SimConfig.WetLevel) continue;
             int count = 0;
             foreach (var b in Brood) if (b.Cell == c) count++;
             if (count >= SimConfig.BroodPerPile) continue;
@@ -213,7 +254,7 @@ public sealed partial class Sim
             if (World.Water[b.Cell] > SimConfig.WetLevel)
             {
                 b.Wet += dt;
-                if (b.Wet > SimConfig.BroodDrownSeconds)
+                if (b.Wet > SimConfig.BroodDrownSeconds * WaterHold)
                 {
                     Brood.RemoveAt(k);
                     BroodDrowned++;
@@ -246,6 +287,7 @@ public sealed partial class Sim
     public Ant SpawnAnt(int cell, Caste caste = Caste.Worker)
     {
         var a = new Ant(_nextAntId++, cell, caste);
+        if (caste == Caste.Soldier) a.Hp = SoldierHp;
         Ants.Add(a);
         return a;
     }
@@ -254,6 +296,7 @@ public sealed partial class Sim
 
     private void OnRainStopped()
     {
+        if (QueenAlive && Season != Season.Winter) RainsWeathered++;
         if (Season == Season.Summer && Alates > 0) StartFlight();
     }
 
