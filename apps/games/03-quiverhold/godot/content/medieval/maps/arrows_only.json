@@ -1,0 +1,7 @@
+{
+  "id": "arrows_only", "name": "Challenge: Arrows Only", "kind": "challenge", "order": 10, "locked": true, "terrainFrom": "ashen_vale",
+  "description": "Ashen Vale with archer towers as your only defence. Fire arrows will matter.",
+  "seed": 2026, "days": 7,
+  "startGoods": { "log": 70, "stone": 24, "food": 60, "arrows": 120, "gold": 50 },
+  "rules": { "disabled": ["catapult", "ballista", "pitch_cauldron"] }
+}

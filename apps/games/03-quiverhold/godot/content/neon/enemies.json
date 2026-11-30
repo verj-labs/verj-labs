@@ -1,0 +1,8 @@
+[
+  { "id": "feral", "name": "Feral", "hp": 32, "speed": 1.0, "damage": 8, "interval": 1, "cost": 1, "bounty": 1, "model": "husk", "color": "#b03a5b" },
+  { "id": "stalker", "name": "Stalker", "hp": 22, "speed": 2.5, "damage": 6, "interval": 0.8, "cost": 1, "bounty": 1, "huntsCarriers": true, "model": "runner", "color": "#d4386f" },
+  { "id": "drone", "name": "Hunter drone", "hp": 14, "speed": 2.8, "damage": 4, "interval": 0.8, "cost": 1, "bounty": 1, "flying": true, "huntsCarriers": true, "model": "crow", "color": "#ff4fd8" },
+  { "id": "juggernaut", "name": "Juggernaut", "hp": 200, "speed": 0.7, "damage": 22, "interval": 1.2, "armor": 5, "cost": 5, "bounty": 5, "radius": 0.45, "model": "brute", "color": "#5a2a4a" },
+  { "id": "hive_core", "name": "Hive Core", "hp": 2200, "speed": 0.3, "damage": 40, "interval": 2, "armor": 4, "cost": 40, "bounty": 100, "boss": true, "radius": 1.1,
+    "model": "heart", "color": "#ff2fd0", "spawns": { "enemy": "feral", "count": 2, "every": 6 } }
+]

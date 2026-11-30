@@ -1,0 +1,28 @@
+{
+  "id": "ashen_vale", "name": "Ashen Vale", "kind": "campaign", "order": 1,
+  "description": "A clearing in the middle, forest to the west, stone to the east, fields to the south and iron far to the north-west, next to a nest. Three nests wake one after another.",
+  "size": 72, "seed": 2026, "days": 8, "hallX": 34, "hallY": 34,
+  "startGoods": { "log": 60, "stone": 24, "food": 60, "arrows": 80, "gold": 50 },
+  "terrain": [
+    { "op": "noise", "resource": "fertile", "scale": 9, "mix": 1, "seed": 3, "threshold": 0.55, "rect": [0, 38, 71, 71] },
+    { "op": "noise", "resource": "forest", "scale": 6.5, "scale2": 2.5, "threshold": 0.36, "rect": [19, 24, 28, 46] },
+    { "op": "noise", "resource": "forest", "scale": 6.5, "scale2": 2.5, "threshold": 0.63, "minDist": 10 },
+    { "op": "clear", "x": 35.5, "y": 35.5, "r": 6 },
+    { "op": "blob", "resource": "rock", "x": 46, "y": 36, "r": 2.6, "seed": 11 },
+    { "op": "blob", "resource": "rock", "x": 30, "y": 52, "r": 2.2, "seed": 12 },
+    { "op": "blob", "resource": "rock", "x": 60, "y": 18, "r": 3, "seed": 13 },
+    { "op": "blob", "resource": "iron", "x": 17, "y": 15, "r": 2.4, "seed": 14 },
+    { "op": "blob", "resource": "iron", "x": 58, "y": 58, "r": 2.2, "seed": 15 },
+    { "op": "blob", "resource": "water", "x": 52, "y": 50, "r": 3.2, "seed": 16 },
+    { "op": "blob", "resource": "water", "x": 14, "y": 44, "r": 2.6, "seed": 17 },
+    { "op": "blob", "resource": "water", "x": 16, "y": 41, "r": 2.2, "seed": 18 },
+    { "op": "clear", "x": 35.5, "y": 35.5, "r": 5 }
+  ],
+  "nests": [
+    { "name": "the north", "x": 36, "y": 1, "firstDay": 1 },
+    { "name": "the east", "x": 70, "y": 38, "firstDay": 3 },
+    { "name": "the south-west", "x": 3, "y": 68, "firstDay": 5 }
+  ],
+  "unlocks": ["riverbend", "arrows_only", "no_walls", "one_depot"],
+  "rewards": ["pitch_cauldron", "roadwardens"]
+}

@@ -1,0 +1,22 @@
+{
+  "id": "endless_plains", "name": "Endless Plains", "kind": "endless", "order": 20,
+  "description": "A wide plain with no final siege. Nests wake one by one and the horde grows every night. How long can you last?",
+  "size": 80, "seed": 8080, "days": 999, "endless": true, "hallX": 38, "hallY": 38,
+  "startGoods": { "log": 70, "stone": 30, "food": 70, "arrows": 100, "gold": 50 },
+  "terrain": [
+    { "op": "noise", "resource": "fertile", "scale": 9, "mix": 1, "seed": 3, "threshold": 0.55 },
+    { "op": "noise", "resource": "forest", "scale": 6.5, "threshold": 0.6, "minDist": 9 },
+    { "op": "noise", "resource": "forest", "scale": 5, "threshold": 0.35, "rect": [26, 34, 33, 48] },
+    { "op": "scatter", "resource": "rock", "count": 7, "r": 2.2, "minDist": 9, "seed": 11 },
+    { "op": "scatter", "resource": "iron", "count": 4, "r": 2, "minDist": 14, "seed": 12 },
+    { "op": "scatter", "resource": "water", "count": 4, "r": 2.6, "minDist": 12, "seed": 13 },
+    { "op": "blob", "resource": "rock", "x": 48, "y": 38, "r": 2.2, "seed": 14 },
+    { "op": "clear", "x": 39.5, "y": 39.5, "r": 6 }
+  ],
+  "nests": [
+    { "name": "the north", "x": 40, "y": 1, "firstDay": 1 },
+    { "name": "the east", "x": 78, "y": 40, "firstDay": 3 },
+    { "name": "the south", "x": 40, "y": 78, "firstDay": 6 },
+    { "name": "the west", "x": 1, "y": 40, "firstDay": 10 }
+  ]
+}

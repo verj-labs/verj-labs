@@ -1,0 +1,26 @@
+{
+  "id": "blackmarsh", "name": "Blackmarsh", "kind": "campaign", "order": 4, "locked": true,
+  "description": "Fertile, wet and rotten. Fish and fields are plentiful, but the Blight spreads fast here and four nests wake.",
+  "size": 72, "seed": 4242, "days": 9, "hallX": 30, "hallY": 36,
+  "startGoods": { "log": 60, "stone": 30, "food": 80, "arrows": 80, "gold": 60 },
+  "rules": { "mods": { "blight.spread": 1.4 } },
+  "terrain": [
+    { "op": "noise", "resource": "fertile", "scale": 7, "mix": 1, "seed": 3, "threshold": 0.42 },
+    { "op": "noise", "resource": "water", "scale": 6, "threshold": 0.67, "minDist": 9 },
+    { "op": "noise", "resource": "forest", "scale": 5.5, "seed": 5, "threshold": 0.58, "minDist": 7, "only": "none" },
+    { "op": "noise", "resource": "forest", "scale": 5.5, "seed": 5, "threshold": 0.4, "rect": [16, 26, 24, 50] },
+    { "op": "blob", "resource": "rock", "x": 42, "y": 44, "r": 2.4, "seed": 11 },
+    { "op": "blob", "resource": "rock", "x": 22, "y": 20, "r": 2, "seed": 12 },
+    { "op": "blob", "resource": "iron", "x": 12, "y": 58, "r": 2.2, "seed": 14 },
+    { "op": "blob", "resource": "water", "x": 40, "y": 30, "r": 2.4, "seed": 19 },
+    { "op": "clear", "x": 31.5, "y": 37.5, "r": 5 }
+  ],
+  "nests": [
+    { "name": "the east", "x": 70, "y": 30, "firstDay": 1 },
+    { "name": "the north-east", "x": 60, "y": 1, "firstDay": 2 },
+    { "name": "the south-east", "x": 66, "y": 70, "firstDay": 3 },
+    { "name": "the north", "x": 20, "y": 1, "firstDay": 5 }
+  ],
+  "unlocks": ["last_pass"],
+  "rewards": ["marsh_wardens"]
+}

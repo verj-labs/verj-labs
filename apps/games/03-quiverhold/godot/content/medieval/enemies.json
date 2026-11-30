@@ -1,0 +1,17 @@
+[
+  // cost: wave budget points.  bounty: gold per kill.  targets: "any" building or "storage".
+  { "id": "husk", "name": "Husk", "hp": 34, "speed": 0.95, "damage": 8, "interval": 1, "cost": 1, "bounty": 1,
+    "model": "husk", "color": "#665c73" },
+  { "id": "runner", "name": "Runner", "hp": 20, "speed": 2.4, "damage": 6, "interval": 0.8, "cost": 1, "bounty": 1,
+    "huntsCarriers": true, "radius": 0.25, "model": "runner", "color": "#7a665c" },
+  { "id": "gnawer", "name": "Gnawer", "hp": 40, "speed": 1.3, "damage": 5, "interval": 0.8, "cost": 2, "bounty": 2,
+    "targets": "storage", "eats": 3, "radius": 0.3, "model": "gnawer", "color": "#5c5240" },
+  { "id": "brute", "name": "Brute", "hp": 190, "speed": 0.7, "damage": 22, "interval": 1.2, "armor": 6, "cost": 5, "bounty": 5,
+    "radius": 0.45, "model": "brute", "color": "#4d4757" },
+  { "id": "crow", "name": "Crow swarm", "hp": 14, "speed": 2.6, "damage": 4, "interval": 0.8, "cost": 1, "bounty": 1,
+    "flying": true, "huntsCarriers": true, "radius": 0.2, "model": "crow", "color": "#1f1a26" },
+  { "id": "wallbreaker", "name": "Wallbreaker", "hp": 240, "speed": 0.6, "damage": 18, "interval": 1.5, "armor": 3, "cost": 6, "bounty": 6,
+    "wallMultiplier": 4, "radius": 0.5, "model": "wallbreaker", "color": "#5c2952" },
+  { "id": "heart", "name": "Blight Heart", "hp": 2400, "speed": 0.32, "damage": 40, "interval": 2, "armor": 4, "cost": 40, "bounty": 100,
+    "boss": true, "radius": 1.1, "model": "heart", "color": "#5c2952", "spawns": { "enemy": "husk", "count": 2, "every": 6 } }
+]

@@ -1,0 +1,20 @@
+[
+  // Chosen before a map (up to the pack's maxDoctrines). "mods" multiply numbers by key;
+  // see docs/ARCHITECTURE.md for the keys. Locked ones are unlocked as map rewards.
+  { "id": "fletchers_guild", "name": "Fletchers' Guild", "description": "Arrows and fire arrows +20%; stone costs 10% more.",
+    "mods": { "out.arrows": 1.2, "out.fire_arrows": 1.2, "cost.stone": 1.1 } },
+  { "id": "masons_lodge", "name": "Masons' Lodge", "description": "Stone costs 20% less and everything builds 15% faster; arrows -10%.",
+    "mods": { "cost.stone": 0.8, "build.time": 0.85, "out.arrows": 0.9 } },
+  { "id": "harvest_festival", "name": "Harvest Festival", "description": "Food +15% and settlers arrive 20% faster; towers reach 5% less far.",
+    "mods": { "out.food": 1.15, "out.fish": 1.15, "growth.interval": 0.8, "tower.range": 0.95 } },
+  { "id": "merchants_charter", "name": "Merchants' Charter", "description": "Sell 25% dearer and buy 15% cheaper; bounties halved.",
+    "mods": { "market.sell": 1.25, "market.buy": 0.85, "bounty": 0.5 } },
+  { "id": "roadwardens", "name": "Roadwardens", "description": "Carriers walk 15% faster.", "locked": true,
+    "mods": { "carrier.speed": 1.15 } },
+  { "id": "deep_mines", "name": "Deep Mines", "description": "Ore and iron +30%.", "locked": true,
+    "mods": { "out.ore": 1.3, "out.iron": 1.3 } },
+  { "id": "marsh_wardens", "name": "Marsh Wardens", "description": "The horde walks 10% slower and the Blight spreads 20% slower.", "locked": true,
+    "mods": { "enemy.speed": 0.9, "blight.spread": 0.8 } },
+  { "id": "iron_discipline", "name": "Iron Discipline", "description": "Every tower does 10% more damage.", "locked": true,
+    "mods": { "tower.damage": 1.1 } }
+]

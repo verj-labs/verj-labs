@@ -1,0 +1,19 @@
+{
+  "id": "neon_sprawl", "name": "Neon Sprawl", "kind": "campaign", "order": 1,
+  "description": "A ruined city block between two hive vents.",
+  "size": 64, "seed": 99, "days": 6, "hallX": 30, "hallY": 30,
+  "startGoods": { "scrap": 70, "rations": 60, "bullets": 300, "credits": 50 },
+  "terrain": [
+    { "op": "noise", "resource": "grow_bed", "scale": 8, "mix": 1, "seed": 3, "threshold": 0.55, "rect": [0, 36, 63, 63] },
+    { "op": "noise", "resource": "ruins", "scale": 5, "threshold": 0.5, "minDist": 7 },
+    { "op": "noise", "resource": "ruins", "scale": 5, "threshold": 0.3, "rect": [18, 24, 25, 40] },
+    { "op": "scatter", "resource": "slab", "count": 6, "r": 2, "minDist": 9, "seed": 11 },
+    { "op": "line", "resource": "canal", "width": 2, "points": [ [5, 50], [25, 52], [45, 50], [63, 54] ], "gaps": [1, 2] },
+    { "op": "blob", "resource": "slab", "x": 40, "y": 28, "r": 1.8, "seed": 5 },
+    { "op": "clear", "x": 31.5, "y": 31.5, "r": 5 }
+  ],
+  "nests": [
+    { "name": "the north vent", "x": 32, "y": 1, "firstDay": 1 },
+    { "name": "the east vent", "x": 62, "y": 20, "firstDay": 3 }
+  ]
+}

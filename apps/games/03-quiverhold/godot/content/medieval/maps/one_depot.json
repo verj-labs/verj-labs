@@ -1,0 +1,7 @@
+{
+  "id": "one_depot", "name": "Challenge: One Depot", "kind": "challenge", "order": 12, "locked": true, "terrainFrom": "ashen_vale",
+  "description": "Ashen Vale with a single depot and a single stockpile. Where you put them decides everything.",
+  "seed": 2026, "days": 7,
+  "startGoods": { "log": 60, "stone": 24, "food": 60, "arrows": 80, "gold": 50 },
+  "rules": { "limits": { "depot": 1, "stockpile": 1 } }
+}
