@@ -46,3 +46,6 @@ next-env.d.ts
 
 # marketing workspace (local only)
 marketing/
+
+# tester packages (dmg/zip) built by apps/games/tools/package-testers.sh
+apps/games/releases/

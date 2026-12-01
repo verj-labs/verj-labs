@@ -14,6 +14,9 @@ public sealed class Settings
     public float Master = 0.8f, Music = 0.7f, Effects = 0.8f;
     public bool EdgePan = true;
     public bool Fullscreen;
+    /// <summary>"1920x1080", or empty for the game's default window.</summary>
+    public string Resolution = "";
+    public float UiScale = 1f;
     public bool Shadows = true;
     public bool ShowFps;
     public float CameraSpeed = 1f;
@@ -94,7 +97,7 @@ public static class Data
     {
         var s = Settings;
         SetBus("Master", s.Master);
-        DisplayServer.WindowSetMode(s.Fullscreen ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
+        DisplayPrefs.Apply(s.Fullscreen, s.Resolution ?? "", s.UiScale);
     }
 
     private static void SetBus(string bus, float v)

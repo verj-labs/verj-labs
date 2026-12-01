@@ -1,0 +1,112 @@
+# Builds Flintkeep for iOS on a GitHub macOS runner and uploads it to TestFlight.
+# Run it from the Actions tab (workflow_dispatch) or by pushing Flintkeep changes to dev.
+#
+# Secrets (repository settings -> Secrets and variables -> Actions):
+#   ASC_KEY_ID      App Store Connect API key id
+#   ASC_ISSUER_ID   App Store Connect issuer id
+#   ASC_KEY_P8      the .p8 key file's contents
+# The key needs the Admin role: signing is automatic (cloud-managed certificates and profiles).
+name: Flintkeep iOS -> TestFlight
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths: ["apps/games/02-flintkeep/godot/**"]
+
+concurrency:
+  group: flintkeep-ios
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.7.2"
+  TEAM_ID: "XU24SGA3PU"
+  PROJECT_DIR: apps/games/02-flintkeep/godot
+
+jobs:
+  testflight:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Install Godot and its export templates
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
+          unzip -q godot.zip -d "$RUNNER_TEMP"
+          curl -sSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          dest="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest"
+          unzip -q -j templates.tpz "templates/ios.zip" "templates/version.txt" -d "$dest"
+          echo "GODOT=$RUNNER_TEMP/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+
+      - name: Export the Xcode project
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -euo pipefail
+          "$GODOT" --headless --path . --import >/dev/null 2>&1 || true
+          mkdir -p builds/ios
+          "$GODOT" --headless --path . --export-release "iOS" builds/ios/Flintkeep.ipa
+          ls builds/ios
+
+      - name: Build number and export compliance
+        working-directory: ${{ env.PROJECT_DIR }}/builds/ios
+        run: |
+          set -euo pipefail
+          plist=$(find . -name "*-Info.plist" | head -1)
+          echo "Info.plist: $plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}0" "$plist"
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$plist" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$plist"
+
+      - name: Write the API key
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "${{ secrets.ASC_KEY_P8 }}" > "$RUNNER_TEMP/keys/AuthKey.p8"
+          echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey.p8" >> "$GITHUB_ENV"
+
+      - name: Archive
+        working-directory: ${{ env.PROJECT_DIR }}/builds/ios
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project Flintkeep.xcodeproj -scheme Flintkeep -configuration Release \
+            -destination "generic/platform=iOS" -archivePath "$RUNNER_TEMP/Flintkeep.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "${{ secrets.ASC_KEY_ID }}" \
+            -authenticationKeyIssuerID "${{ secrets.ASC_ISSUER_ID }}" \
+            CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_IDENTITY="Apple Development" PROVISIONING_PROFILE_SPECIFIER=""
+
+      - name: Upload to TestFlight
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Flintkeep.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "${{ secrets.ASC_KEY_ID }}" \
+            -authenticationKeyIssuerID "${{ secrets.ASC_ISSUER_ID }}"
+
+      - name: Remove the API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

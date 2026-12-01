@@ -18,6 +18,7 @@ Runs on Apple Silicon (M1 and later) and Intel Macs, macOS 11 or newer. Nothing 
 install: .NET is included.
 
 New to the game? Choose "Tutorial: the first spring" on the title screen.
+Settings has Resolution and Interface scale if the text is too small or too large.
 
 ----------------------------------------------------------------------
 CONTROLS (mouse or trackpad)

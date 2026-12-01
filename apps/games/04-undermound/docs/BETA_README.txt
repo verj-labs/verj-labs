@@ -13,6 +13,7 @@ Keep the files together: the .exe / .x86_64, Undermound.pck and the data_ folder
 Nothing to install: .NET is included.
 
 New to the game? Choose "Tutorial: the first spring" on the title screen.
+Settings has Resolution and Interface scale if the text is too small or too large.
 
 Every colony begins with a single young queen landing in the garden after her wedding flight.
 Help her dig her chamber; once her first workers hatch, the colony is yours to grow. The goal at

@@ -263,6 +263,16 @@ public partial class Hud
         Toggle("Pan at screen edges", s.EdgePan, v => s.EdgePan = v);
         Toggle("Shadows", s.Shadows, v => s.Shadows = v);
         Toggle("Fullscreen", s.Fullscreen, v => s.Fullscreen = v);
+        var sizes = DisplayPrefs.Available();
+        var current = DisplayPrefs.Parse(s.Resolution ?? "");
+        Text(grid, "Resolution", 15);
+        grid.AddChild(DisplayPrefs.Options(new[] { "Default" }.Concat(sizes.Select(DisplayPrefs.Name)),
+            current is { } c && sizes.Contains(c) ? sizes.IndexOf(c) + 1 : 0,
+            i => { s.Resolution = i == 0 ? "" : DisplayPrefs.Key(sizes[i - 1]); Data.SaveSettings(); }));
+        Text(grid, "Interface scale", 15);
+        grid.AddChild(DisplayPrefs.Options(DisplayPrefs.UiScales.Select(DisplayPrefs.ScaleName),
+            Array.FindIndex(DisplayPrefs.UiScales, v => Math.Abs(v - s.UiScale) < 0.01f),
+            i => { s.UiScale = DisplayPrefs.UiScales[i]; Data.SaveSettings(); }));
         Toggle("Show frame rate", s.ShowFps, v => s.ShowFps = v);
         var packs = Data.Packs().ToList();
         if (packs.Count > 1)

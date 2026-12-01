@@ -108,6 +108,9 @@ public static class Settings
 
     public static float Master = 0.8f, Music = 0.6f, Effects = 0.8f;
     public static bool Fullscreen;
+    /// <summary>"1920x1080", or empty for the game's default window.</summary>
+    public static string Resolution = "";
+    public static float UiScale = 1f;
     public static bool Autosave = true;
     public static bool Tips = true;
     /// <summary>New colonies get half-length seasons (a 36-minute year).</summary>
@@ -122,6 +125,8 @@ public static class Settings
             Music = (float)cfg.GetValue("audio", "music", Music);
             Effects = (float)cfg.GetValue("audio", "effects", Effects);
             Fullscreen = (bool)cfg.GetValue("video", "fullscreen", Fullscreen);
+            Resolution = (string)cfg.GetValue("video", "resolution", Resolution);
+            UiScale = (float)cfg.GetValue("video", "ui_scale", UiScale);
             Autosave = (bool)cfg.GetValue("game", "autosave", Autosave);
             Tips = (bool)cfg.GetValue("game", "tips", Tips);
             ShortYears = (bool)cfg.GetValue("game", "short_years", ShortYears);
@@ -136,6 +141,8 @@ public static class Settings
         cfg.SetValue("audio", "music", Music);
         cfg.SetValue("audio", "effects", Effects);
         cfg.SetValue("video", "fullscreen", Fullscreen);
+        cfg.SetValue("video", "resolution", Resolution);
+        cfg.SetValue("video", "ui_scale", UiScale);
         cfg.SetValue("game", "autosave", Autosave);
         cfg.SetValue("game", "tips", Tips);
         cfg.SetValue("game", "short_years", ShortYears);
@@ -148,9 +155,7 @@ public static class Settings
         SetBus("Master", Master);
         SetBus("Music", Music);
         SetBus("Effects", Effects);
-        if (DisplayServer.GetName() == "headless") return;
-        var mode = Fullscreen ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed;
-        if (DisplayServer.WindowGetMode() != mode) DisplayServer.WindowSetMode(mode);
+        DisplayPrefs.Apply(Fullscreen, Resolution, UiScale);
     }
 
     private static void SetBus(string name, float linear)

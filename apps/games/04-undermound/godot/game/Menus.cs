@@ -147,11 +147,31 @@ public sealed class Menus
         Hud.SliderRow(box, "Music", Settings.Music, v => { Settings.Music = v; Settings.Apply(); });
         Hud.SliderRow(box, "Sound effects", Settings.Effects, v => { Settings.Effects = v; Settings.Apply(); });
         Hud.CheckRow(box, "Fullscreen", Settings.Fullscreen, on => { Settings.Fullscreen = on; Settings.Apply(); });
+        var sizes = DisplayPrefs.Available();
+        var current = DisplayPrefs.Parse(Settings.Resolution);
+        OptionRow(box, "Resolution",
+            new[] { "Default" }.Concat(sizes.Select(DisplayPrefs.Name)),
+            current is { } c && sizes.Contains(c) ? sizes.IndexOf(c) + 1 : 0,
+            i => { Settings.Resolution = i == 0 ? "" : DisplayPrefs.Key(sizes[i - 1]); Settings.Apply(); });
+        OptionRow(box, "Interface scale",
+            DisplayPrefs.UiScales.Select(DisplayPrefs.ScaleName),
+            Array.FindIndex(DisplayPrefs.UiScales, v => Math.Abs(v - Settings.UiScale) < 0.01f),
+            i => { Settings.UiScale = DisplayPrefs.UiScales[i]; Settings.Apply(); });
         Hud.CheckRow(box, "Autosave every season", Settings.Autosave, on => Settings.Autosave = on);
         Hud.CheckRow(box, "Show hints for new players", Settings.Tips, on => Settings.Tips = on);
         Hud.CheckRow(box, "Short years for new colonies (36 minutes)", Settings.ShortYears, on => Settings.ShortYears = on);
         void Done() { Settings.Save(); back(); }
         Hud.OpenMenu("Settings", null, new (string, Action)[] { ("Done", Done) }, back: Done, extra: box);
+    }
+
+    private static void OptionRow(Control parent, string name, IEnumerable<string> items, int selected, Action<int> chosen)
+    {
+        var row = new HBoxContainer();
+        parent.AddChild(row);
+        var label = Hud.Text(row);
+        label.Text = name;
+        label.CustomMinimumSize = new Vector2(150, 0);
+        row.AddChild(DisplayPrefs.Options(items, selected, chosen));
     }
 
     public void Controls(Action back)
