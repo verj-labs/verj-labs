@@ -26,7 +26,7 @@ Design: [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md). Balancing (read before cha
 - [x] Cartoon vector art for the Keep, 5 towers, build foundations, 6 enemies and icons;
       continuous ring walls; a sunny checkered meadow; gradients that fade from the source outward
 - [x] Sound effects and a music loop (synthesised), with Music and Sound switches in Settings
-- [x] First-run tutorial with a pointer to the first foundation
+- [x] First-run tutorial with a pointer to the first foundation (removed in 0.7)
 - [x] Daily missions: three goals a day that pay coins
 - [x] Offline earnings (up to 8 hours) and calling the next wave early for bonus cash
 - [x] 0.2: waves to 1,000; five upgrade tabs in two columns with auto-buy (crits, multishot,
@@ -45,6 +45,16 @@ Design: [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md). Balancing (read before cha
       exclusives); faster raiders and sprinters; edge-to-edge battle screen on notched phones
 - [x] 0.6: champions at waves 250, 500 and 750 (Warlord, Siege Golem, Dragon); heroes unlocked by
       beating them (Captain, Engineer, Archmage); tiers unlock at wave 100; balancing guide
+- [x] 0.7: edge-to-edge battle screen with a floating top bar and a bottom dock (health and wave
+      with the wave's threat right above six icon tabs; tap the open tab to fold the panel away);
+      cards every 25 waves (Flint, Steel, Gilded, Starforged; surges, boons and fortress cards that
+      break upgrade caps) instead of perks; heroes removed; eight champions from wave 50, drawn
+      2.2x bigger; Multishot targets upgrade; crit chance from cards only; walls mend up to 10%/s
+      and regrow under raiders without closing on them, Auto-buy Walls raises wall HP; research-only
+      workshop, up to 10 labs, Lab speed and Lab discount, game speed in 0.5 steps to 10x; fewer
+      coins; continue the last run; drag and pinch the battlefield; kill pops, lightning, rising
+      walls and towers, dust trails, per-tower shot trails; a sunset menu that changes per tier.
+      Plan and checklist: [`docs/PLAN_0.7.md`](docs/PLAN_0.7.md)
 - [x] Settings: music, sound effects, time of day, reset progress
 - [x] Tests (rules, research, saves, missions, number formatting) and a balance check that plays whole runs
 - [ ] Store screenshots, adaptive Android icon layers
@@ -77,7 +87,7 @@ Developer tools (run from `godot/`):
 godot --headless --path . -s ../tools/balance.gd     # waves and coins per research setup (see docs/BALANCE.md)
 godot --headless --path . -s ../tools/ladder.gd      # waves per workshop level
 python3 ../tools/sweep.py --variant "" --variant "upgrades.SCALE_C=0.04" -- mid   # try changes side by side
-godot --path . -s ../tools/flow_check.gd             # clicks through menu > battle > summary > research
+godot --path . -s ../tools/flow_check.gd             # clicks through menu > battle > continue > summary > research
 godot --path . --resolution 540x1170 -s ../tools/screenshot.gd -- battle /tmp/b.png wait=20 auto=1 speed=3 research=late
 godot --path . --resolution 540x1170 -s ../tools/bench.gd       # frame time in a crowded wave-60 battle
 ```

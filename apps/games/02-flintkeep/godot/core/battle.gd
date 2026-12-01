@@ -11,10 +11,21 @@ const Wall = Entities.Wall
 
 const BASE_START_CASH := 60.0
 const RUBBLE_REACH := 5.0  ## a raider this close to a broken section is standing on it
+const OCCUPIED_REGROW := 0.5  ## rubble with raiders in the gap regrows at half speed
 const BOSS_GEM_CHANCE := 0.15  ## a Juggernaut sometimes drops a gem
-const REROLL_GEMS := 10  ## gems to swap the three perks on offer for three new ones
 const SPAWN_MARGIN := 10.0
-const MAX_ARMOR := 0.6
+## Critical chance is not an upgrade: every shot has CRIT_BASE, and only cards add more.
+const CRIT_BASE := 0.05
+const CRIT_MAX := 0.95
+## Upgrades stop multishot, bounce and pushback at 80%; cards can take them up to this.
+const CARD_CHANCE_MAX := 0.95
+## Walls mend at most this share of their health a second (upgrades, research and cards).
+const WALL_REGEN_MAX := 0.15
+## Multishot targets: upgrades reach 11 extra enemies, cards up to this.
+const TARGETS_MAX := 14
+## Wall regeneration research ("wall_lore") starts each run this many upgrade levels up.
+const WALL_LORE_LEVELS := 2
+const PHOENIX_SHARE := 0.5  ## the Phoenix Keep card brings the Keep back at half health
 
 var tier: int
 var rng := RandomNumberGenerator.new()
@@ -41,20 +52,26 @@ var keep_fired := 0.0
 var levels := {}  ## cash upgrade id -> level bought this run (see Upgrades)
 var workshop: Dictionary  ## id -> level, from the profile's coin workshop
 
-## Perks chosen this run (Perks), and the choice on offer: three ids and seconds left.
-var perk := {}
-var perk_offer: Array[String] = []
-var perk_time := 0.0
+## Cards (Cards): boons are stat -> total for the run ("mult" multiplied, "add" summed);
+## surges are card id -> waves left; cards_taken counts every card picked. The offer on screen
+## is three ids and the seconds left to choose.
+var boons := {}
+var surges := {}
+var cards_taken := {}
+var card_offer: Array[String] = []
+var card_time := 0.0
+var phoenix_used := false
+var bonus_rings := 0  ## rings opened by the Expansion card for this run
+var outposts := false  ## the Outposts card: foundations outside the walls
+## Upgrade levels a run starts with from research (they count toward the cap, but prices
+## are counted from them, so starting higher never makes an upgrade dearer).
+var free_levels := {}
 
 ## Powers (Powers): seconds until each is ready, which ones cast themselves, effect timers.
 var power_cd := {}
 var power_auto := {}
 var freeze_left := 0.0
 var gold_left := 0.0
-var hero := ""  ## the hero standing by the Keep this run ("" = none), see Heroes
-var hero_cd := 0.0
-var hero_auto := false
-var rally_left := 0.0  ## the Captain's Rally: towers fire faster while this runs
 
 ## Tabs whose upgrades buy themselves when cash allows ("Attack", "Walls" ...).
 var auto_tabs := {}
@@ -84,6 +101,10 @@ func _init(p_research: Dictionary = {}, p_tier: int = 1, seed_value: int = 0, p_
 		rng.randomize()
 	_build_layout()
 	refresh_unlocks()
+	var lore := _r("wall_lore") * WALL_LORE_LEVELS
+	if lore > 0:
+		free_levels["wall_regen"] = lore
+		levels["wall_regen"] = lore
 	cash = BASE_START_CASH + Workshop.effect("start_cash", _w("start_cash"))
 	keep_hp = keep_max_hp()
 	for id in Powers.ORDER:
@@ -95,10 +116,11 @@ func _init(p_research: Dictionary = {}, p_tier: int = 1, seed_value: int = 0, p_
 ## Research and workshop levels are read live from the profile, so anything finished during a
 ## run applies at once. Rings are the one thing that needs a nudge when they unlock.
 func refresh_unlocks() -> void:
-	rings_unlocked = 1
+	var researched := 1
 	for ring in range(2, Defs.MAX_RING + 1):
 		if _r("ring_%d" % ring) >= 1:
-			rings_unlocked = ring
+			researched = ring
+	rings_unlocked = mini(researched + bonus_rings, Defs.MAX_RING)
 
 
 func _r(id: String) -> int:
@@ -113,12 +135,19 @@ func _ws(id: String) -> float:
 	return Workshop.effect(id, _w(id))
 
 
-func perk_mult(stat: String) -> float:
-	return float(perk.get(stat, 1.0))
+## A card multiplier: boons for the run times any surge running now.
+func mod_mult(stat: String) -> float:
+	var m := float(boons.get(stat, 1.0))
+	for id in surges:
+		var c: Dictionary = Cards.LIST[id]
+		if c["stat"] == stat:
+			m *= float(c["value"])
+	return m
 
 
-func perk_add(stat: String) -> float:
-	return float(perk.get(stat, 0.0))
+## A card bonus that adds (chances, lifesteal ...).
+func mod_add(stat: String) -> float:
+	return float(boons.get(stat, 0.0))
 
 
 func _build_layout() -> void:
@@ -140,6 +169,14 @@ func _build_layout() -> void:
 			wall.segments.append(0.0)
 			wall.broken.append(false)
 		walls.append(wall)
+	# Outposts: foundations outside the walls on the diagonals, opened by a card.
+	for i in Defs.OUTPOST_COUNT:
+		var slot := Slot.new()
+		slot.ring = Defs.OUTPOST_RING
+		slot.index = slots.size()
+		slot.angle = -PI / 4.0 + TAU * i / Defs.OUTPOST_COUNT
+		slot.pos = Vector2(cos(slot.angle), sin(slot.angle)) * Defs.OUTPOST_RADIUS
+		slots.append(slot)
 
 
 # --- The Keep and the economy ----------------------------------------------------------------
@@ -152,16 +189,23 @@ func level(id: String) -> int:
 	return int(levels.get(id, 0))
 
 
+## Levels bought this run (research-given levels excluded): what an upgrade's price follows.
+func bought(id: String) -> int:
+	return level(id) - int(free_levels.get(id, 0))
+
+
+## An upgrade's value now (never past its cap: only cards go further).
 func stat(id: String) -> float:
-	return Upgrades.value(id, level(id))
+	var cap: int = Upgrades.LIST[id]["max"]
+	return Upgrades.value(id, mini(level(id), cap) if cap > 0 else level(id))
 
 
 func keep_damage() -> float:
-	return stat("damage") * _ws("damage") * perk_mult("damage")
+	return stat("damage") * _ws("damage") * mod_mult("keep_damage") * mod_mult("all_damage")
 
 
 func keep_rate() -> float:
-	return stat("rate") * (1.0 + _ws("rate"))
+	return stat("rate") * (1.0 + _ws("rate")) * mod_mult("fire_rate")
 
 
 func keep_range() -> float:
@@ -169,45 +213,68 @@ func keep_range() -> float:
 
 
 func keep_max_hp() -> float:
-	return stat("health") * _ws("health") * perk_mult("health")
+	return stat("health") * _ws("health") * mod_mult("health")
 
 
 func keep_regen() -> float:
-	return keep_max_hp() * minf(stat("regen") * _ws("regen"), Defs.KEEP_REGEN_MAX) / 100.0
+	return keep_max_hp() * minf(stat("regen") * _ws("regen") * mod_mult("regen"), Defs.KEEP_REGEN_MAX) / 100.0
 
 
 func keep_armor() -> float:
-	return stat("armor")
+	return minf(stat("armor") + mod_add("armor"), 0.9)
 
 
 func crit_chance() -> float:
-	return minf(stat("crit_chance") + _ws("crit") + perk_add("crit"), 0.95)
+	return minf(CRIT_BASE + mod_add("crit"), CRIT_MAX)
+
+
+## Critical hits multiply damage by this: the Attack upgrade plus the workshop.
+func crit_factor() -> float:
+	return stat("crit_factor") + _ws("crit_damage")
 
 
 func multishot_chance() -> float:
-	return minf(stat("multishot") + perk_add("multishot"), 0.9)
+	return minf(stat("multishot") + mod_add("multishot"), CARD_CHANCE_MAX)
 
 
-## Extra enemies a multishot hits: one more for every 10 levels bought, up to 4.
+## Extra enemies a multishot hits: the Multishot targets upgrade, plus cards past its cap.
 func multishot_targets() -> int:
-	return mini(1 + level("multishot") / 10, 4)
+	return mini(int(stat("targets") + mod_add("targets")), TARGETS_MAX)
 
 
 func bounce_chance() -> float:
-	return minf(stat("bounce") + perk_add("bounce"), 0.8)
+	return minf(stat("bounce") + mod_add("bounce"), CARD_CHANCE_MAX)
 
 
 func push_chance() -> float:
-	return minf(stat("push_chance") + perk_add("push"), 0.8)
+	return minf(stat("push_chance") + mod_add("push"), CARD_CHANCE_MAX)
+
+
+func lifesteal() -> float:
+	return stat("lifesteal") + mod_add("lifesteal")
+
+
+func thorns() -> float:
+	return stat("thorns") + mod_add("thorns")
+
+
+## Share of a wall section's health it mends each second.
+func wall_regen() -> float:
+	return minf(stat("wall_regen") + mod_add("wall_regen"), WALL_REGEN_MAX)
+
+
+## Damage the Keep and walls take is multiplied by this (the Bulwark card).
+func guard() -> float:
+	return mod_mult("guard")
 
 
 func cash_mult() -> float:
-	return stat("bounty") * _ws("cash") * perk_mult("cash") * (2.0 if gold_left > 0.0 else 1.0)
+	return stat("bounty") * _ws("cash") * mod_mult("cash") * (2.0 if gold_left > 0.0 else 1.0)
 
 
 func coin_mult() -> float:
 	var research_mult := 1.0 + Research.effect("coin_bonus", _r("coin_bonus"))
-	return stat("coin_bounty") * research_mult * perk_mult("coins") * Defs.tier_coin_mult(tier)
+	return stat("coin_bounty") * research_mult * mod_mult("coins") * Defs.tier_coin_mult(tier)
 
 
 ## A few coins every wave; the Economy tab's "Coins per wave" raises it (kill bounty does not).
@@ -225,11 +292,11 @@ func siege() -> float:
 
 ## Enemies move this much slower while Freeze is active.
 func enemy_speed_factor() -> float:
-	return 0.3 if freeze_left > 0.0 else 1.0
+	return (0.3 if freeze_left > 0.0 else 1.0) * mod_mult("enemy_speed")
 
 
 func upgrade_cost(id: String) -> float:
-	return Upgrades.price(id, level(id)) * (1.0 - discount())
+	return Upgrades.price(id, bought(id), level(id)) * (1.0 - discount())
 
 
 func upgrade_maxed(id: String) -> bool:
@@ -260,7 +327,19 @@ func weapon_unlocked(weapon: String) -> bool:
 
 
 func slot_open(index: int) -> bool:
-	return index >= 0 and index < slots.size() and slots[index].ring <= rings_unlocked
+	if index < 0 or index >= slots.size():
+		return false
+	if slots[index].ring == Defs.OUTPOST_RING:
+		return outposts
+	return slots[index].ring <= rings_unlocked
+
+
+func tower_count() -> int:
+	var n := 0
+	for slot in slots:
+		if slot.tower != null and slot_open(slot.index):
+			n += 1
+	return n
 
 
 func build_cost(weapon: String) -> float:
@@ -425,13 +504,11 @@ func sell(index: int) -> bool:
 
 
 func tower_damage(tower: Tower) -> float:
-	var captain := Heroes.CAPTAIN_DAMAGE if hero == "captain" else 1.0
-	return Defs.WEAPONS[tower.weapon]["dmg"] * pow(Defs.WEAPON_DMG_GROWTH, tower.level - 1) * _ws("towers") * perk_mult("towers") * captain
+	return Defs.WEAPONS[tower.weapon]["dmg"] * pow(Defs.WEAPON_DMG_GROWTH, tower.level - 1) * _ws("towers") * mod_mult("tower_damage") * mod_mult("all_damage")
 
 
 func tower_rate(tower: Tower) -> float:
-	var rally := Heroes.RALLY_RATE if rally_left > 0.0 else 1.0
-	return Defs.WEAPONS[tower.weapon]["rate"] * (1.0 + Defs.WEAPON_RATE_GROWTH * (tower.level - 1)) * rally
+	return Defs.WEAPONS[tower.weapon]["rate"] * (1.0 + Defs.WEAPON_RATE_GROWTH * (tower.level - 1)) * mod_mult("fire_rate")
 
 
 func tower_range(tower: Tower) -> float:
@@ -445,7 +522,7 @@ func wall_radius(ring: int) -> float:
 
 
 func wall_max_hp(ring: int, level: int, fortified: bool = false) -> float:
-	var masonry := _ws("masonry") * perk_mult("walls")
+	var masonry := _ws("masonry") * mod_mult("wall_hp")
 	var bonus := Defs.FORTIFIED_HP if fortified else 1.0
 	return Defs.WALL_HP * pow(Defs.WALL_HP_RING_GROWTH, ring - 1) * pow(Defs.WALL_HP_GROWTH, level) * masonry * bonus
 
@@ -560,7 +637,7 @@ func _heal_wall(wall: Wall) -> void:
 ## Damage of a tower in its slot: towers on a fortified ring hit harder.
 func slot_damage(slot: Slot) -> float:
 	var dmg := tower_damage(slot.tower)
-	if walls[slot.ring].complete():
+	if slot.ring < walls.size() and walls[slot.ring].complete():
 		dmg *= 1.0 + Defs.FORTIFIED_DAMAGE
 	return dmg
 
@@ -599,9 +676,14 @@ func step(dt: float) -> void:
 		_auto_timer = 0.0
 		_auto_buy()
 	if keep_hp <= 0.0:
+		if cards_taken.has("phoenix") and not phoenix_used:
+			phoenix_used = true
+			keep_hp = keep_max_hp() * PHOENIX_SHARE
+			_event({"type": "phoenix"})
+			return
 		keep_hp = 0.0
 		over = true
-		perk_offer.clear()
+		card_offer.clear()
 		_event({"type": "game_over"})
 
 
@@ -629,36 +711,98 @@ func call_next_wave() -> bool:
 	return true
 
 
-# --- Perks ---------------------------------------------------------------------------------
+# --- Cards ---------------------------------------------------------------------------------
 
-func choose_perk(id: String) -> bool:
-	if not perk_offer.has(id):
+## Takes card `id` from the offer and applies it.
+func choose_card(id: String) -> bool:
+	if not card_offer.has(id):
 		return false
-	var p: Dictionary = Perks.LIST[id]
-	var key: String = p["stat"]
-	if p["kind"] == "mult":
-		perk[key] = perk_mult(key) * p["value"]
-	else:
-		perk[key] = perk_add(key) + p["value"]
-	if key == "health":
+	card_offer.clear()
+	apply_card(id)
+	_event({"type": "card_chosen", "id": id})
+	return true
+
+
+## Applies a card's effect (also used by tests and the AutoPlayer).
+func apply_card(id: String) -> void:
+	var c: Dictionary = Cards.LIST[id]
+	cards_taken[id] = int(cards_taken.get(id, 0)) + 1
+	match c["kind"]:
+		"surge":
+			surges[id] = int(c["waves"])
+		"boon":
+			var key: String = c["stat"]
+			if key != "":
+				var old_max := keep_max_hp()
+				if c["op"] == "mult":
+					boons[key] = float(boons.get(key, 1.0)) * float(c["value"])
+				else:
+					boons[key] = float(boons.get(key, 0.0)) + float(c["value"])
+				keep_hp += keep_max_hp() - old_max
+		"work":
+			_apply_work(id)
+	if c["stat"] == "health":
 		keep_hp = keep_max_hp()
-	if key == "walls":
+	if c["stat"] == "wall_hp":
 		for ring in range(1, Defs.MAX_RING + 1):
 			if walls[ring].built:
 				_update_wall_hp(walls[ring])
 				_heal_wall(walls[ring])
-	perk_offer.clear()
-	_event({"type": "perk_chosen", "id": id})
-	return true
 
 
-## New perks on offer (the screen charges the gems). The timer starts again.
-func reroll_perks() -> bool:
-	if perk_offer.is_empty():
+func _apply_work(id: String) -> void:
+	match id:
+		"engineers":
+			for slot in slots:
+				if slot.tower != null:
+					slot.tower.level += 2
+					slot.tower.start_level += 2  # free levels: upgrade prices do not jump
+					_event({"type": "upgraded", "slot": slot.index})
+		"free_walls":
+			for ring in range(1, rings_unlocked + 1):
+				var wall := walls[ring]
+				for i in wall.sections.size():
+					if not wall.sections[i]:
+						wall.sections[i] = true
+						_update_wall_hp(wall)
+						wall.segments[i] = wall.max_hp
+						wall.broken[i] = false
+						_event({"type": "wall_built", "ring": ring, "segment": i})
+				if wall.complete():
+					_update_wall_hp(wall)
+		"outposts":
+			outposts = true
+			_event({"type": "outposts"})
+		"new_ring":
+			bonus_rings += 1
+			refresh_unlocks()
+			_event({"type": "ring_opened", "ring": rings_unlocked})
+
+
+## Wall sections still missing on the open rings.
+func missing_sections() -> int:
+	var n := 0
+	for ring in range(1, rings_unlocked + 1):
+		n += walls[ring].sections.count(false)
+	return n
+
+
+## New cards on offer (the screen charges the gems). The timer starts again.
+func reroll_cards() -> bool:
+	if card_offer.is_empty():
 		return false
-	perk_offer = Perks.pick_three(rng)
-	perk_time = Defs.PERK_SECONDS
+	card_offer = Cards.pick_three(self, rng)
+	card_time = Cards.OFFER_SECONDS
 	return true
+
+
+## Counts every running surge down by one wave; ended ones are removed.
+func _tick_surges() -> void:
+	for id in surges.keys():
+		surges[id] = int(surges[id]) - 1
+		if int(surges[id]) <= 0:
+			surges.erase(id)
+			_event({"type": "surge_over", "id": id})
 
 
 # --- Powers --------------------------------------------------------------------------------
@@ -681,11 +825,11 @@ func cast(id: String) -> bool:
 			for e in enemies:
 				_deal(e, keep_damage() * Powers.power(id, lvl), Defs.DamageType.PHYSICAL, 0.5, "Arrow Rain")
 		"thunder":
-			var targets := enemies.duplicate()
-			targets.sort_custom(func(a: Enemy, b: Enemy) -> bool: return a.hp > b.hp)
-			for e in targets.slice(0, Powers.strikes(lvl)):
-				_deal(e, keep_damage() * Powers.power(id, lvl), Defs.DamageType.MAGIC, 0.0, "Thunderstorm")
-				_event({"type": "chain", "from": e.pos() + Vector2(0, -60), "to": e.pos()})
+			# lightning strikes every enemy on the field
+			for e in enemies:
+				if e.alive():
+					_deal(e, keep_damage() * Powers.power(id, lvl), Defs.DamageType.MAGIC, 0.0, "Thunderstorm")
+					_event({"type": "lightning", "at": e.pos()})
 		"freeze":
 			freeze_left = Powers.power(id, lvl)
 		"gold":
@@ -694,89 +838,41 @@ func cast(id: String) -> bool:
 	return true
 
 
-# --- The hero ------------------------------------------------------------------------------
-
-func hero_ready() -> bool:
-	return hero != "" and hero_cd <= 0.0 and not over
-
-
-## Casts the hero's ability: Rally (Captain), Rebuild (Engineer) or Meteor (Archmage).
-func cast_hero() -> bool:
-	if not hero_ready():
-		return false
-	hero_cd = Heroes.LIST[hero]["cooldown"]
-	match hero:
-		"captain":
-			rally_left = Heroes.RALLY_SECONDS
-		"engineer":
-			for ring in range(1, rings_unlocked + 1):
-				if walls[ring].built:
-					_heal_wall(walls[ring])
-		"archmage":
-			var target: Enemy = null
-			for e in enemies:
-				if e.alive() and (target == null or e.hp > target.hp):
-					target = e
-			if target == null:
-				hero_cd = 0.0  # nothing to hit: keep it ready
-				return false
-			var at := target.pos()
-			_deal(target, keep_damage() * Heroes.METEOR_MULT, Defs.DamageType.MAGIC, 0.0, "Meteor")
-			for e in enemies:
-				if e != target and e.alive() and e.pos().distance_to(at) <= Heroes.METEOR_RADIUS:
-					_deal(e, keep_damage() * Heroes.METEOR_MULT * Heroes.METEOR_SPLASH, Defs.DamageType.MAGIC, 0.0, "Meteor")
-			_event({"type": "meteor", "at": at})
-	_event({"type": "power", "id": hero})
-	return true
-
-
-## Should auto-cast use the ability now? (Rebuild waits until a wall is hurt.)
-func _hero_wanted() -> bool:
-	if hero == "engineer":
-		for ring in range(1, rings_unlocked + 1):
-			if walls[ring].built and walls[ring].missing_share() > 0.3:
-				return true
-		return false
-	return enemies.size() >= 3
-
-
 func _tick_effects(dt: float) -> void:
 	freeze_left = maxf(freeze_left - dt, 0.0)
 	gold_left = maxf(gold_left - dt, 0.0)
-	rally_left = maxf(rally_left - dt, 0.0)
-	hero_cd = maxf(hero_cd - dt, 0.0)
-	if hero_auto and hero_ready() and _hero_wanted():
-		cast_hero()
 	for id in Powers.ORDER:
 		power_cd[id] = maxf(float(power_cd[id]) - dt, 0.0)
 		if power_auto[id] and power_ready(id) and enemies.size() >= 3:
 			cast(id)
-	if not perk_offer.is_empty():
-		perk_time -= dt
-		if perk_time <= 0.0:
-			choose_perk(perk_offer[rng.randi() % perk_offer.size()])
+	if not card_offer.is_empty():
+		card_time -= dt
+		if card_time <= 0.0:
+			choose_card(card_offer[rng.randi() % card_offer.size()])
 	_regrow_walls(dt)
 
 
 ## Walls mend themselves (there is no paid repair): every built section regenerates, 0.1% of
-## its health a second to start, faster with the Wall regeneration upgrade. A broken section
-## regrows as rubble that raiders walk through, and only while no raider stands on it; it
-## stands (and blocks) again at WALL_REBUILD_SHARE of its health. Blocking from the first
-## sliver would make walls with regeneration unbreakable.
+## its health a second to start, faster with the Wall regeneration upgrade, research and cards.
+## A broken section regrows as rubble that raiders walk through. While raiders stand in the gap
+## it still regrows, at half speed, but it only stands (and blocks) again once the gap is clear
+## and it is back to WALL_REBUILD_SHARE of its health: a wall never closes on top of raiders,
+## and blocking from the first sliver would make walls with regeneration unbreakable.
 func _regrow_walls(dt: float) -> void:
-	var regen := stat("wall_regen") + (Heroes.ENGINEER_REGEN if hero == "engineer" else 0.0)
+	var regen := wall_regen()
 	if regen <= 0.0:
 		return
 	var occupied := _raiders_on_rubble()
 	for ring in range(1, rings_unlocked + 1):
 		var wall := walls[ring]
 		for i in wall.segments.size():
-			if not wall.sections[i] or wall.segments[i] >= wall.max_hp:
+			if not wall.sections[i] or (wall.segments[i] >= wall.max_hp and not wall.broken[i]):
 				continue
-			if wall.broken[i] and occupied.has(ring * 100 + i):
-				continue  # raiders are climbing through the gap
-			wall.segments[i] = minf(wall.segments[i] + wall.max_hp * regen * dt, wall.max_hp)
-			if wall.broken[i] and wall.segments[i] >= wall.max_hp * Defs.WALL_REBUILD_SHARE:
+			var blocked := wall.broken[i] and occupied.has(ring * 100 + i)
+			var rate := regen * (OCCUPIED_REGROW if blocked else 1.0)
+			wall.segments[i] = minf(wall.segments[i] + wall.max_hp * rate * dt, wall.max_hp)
+			# (a section that regrew fully under raiders still stands once they leave)
+			if wall.broken[i] and not blocked and wall.segments[i] >= wall.max_hp * Defs.WALL_REBUILD_SHARE:
 				wall.broken[i] = false
 				_event({"type": "wall_built", "ring": ring, "segment": i, "regrown": true})
 
@@ -799,7 +895,7 @@ func _raiders_on_rubble() -> Dictionary:
 func _deal(e: Enemy, amount: float, type: int, pierce: float, source: String) -> float:
 	var dealt := BattleCombat.hit(e, amount, type, pierce)
 	damage_by[source] = float(damage_by.get(source, 0.0)) + dealt
-	var steal := stat("lifesteal")
+	var steal := lifesteal()
 	if steal > 0.0 and source == "Keep":  # lifesteal heals from the Keep's own shots
 		keep_hp = minf(keep_hp + dealt * steal, keep_max_hp())
 	return dealt
@@ -848,15 +944,30 @@ func _auto_towers() -> void:
 		best.call()
 
 
+## The Walls tab's auto-buy: missing sections first (a gap lets raiders through), then the
+## cheapest of every ring's +HP and add-ons.
 func _auto_walls() -> void:
 	for ring in range(1, rings_unlocked + 1):
 		var gap := walls[ring].sections.find(false)
-		if gap != -1 and build_section(ring, gap):
+		if gap != -1:
+			build_section(ring, gap)
 			return
+	var best_price := INF
+	var best: Callable
 	for ring in range(1, rings_unlocked + 1):
+		if not walls[ring].built:
+			continue
+		var hp_price := wall_reinforce_cost(ring)
+		if hp_price < best_price:
+			best_price = hp_price
+			best = reinforce_wall.bind(ring)
 		for id in Defs.WALL_ADDON_ORDER:
-			if buy_wall_addon(ring, id):
-				return
+			var price := wall_addon_cost(ring, id)
+			if price >= 0.0 and price < best_price:
+				best_price = price
+				best = buy_wall_addon.bind(ring, id)
+	if best.is_valid() and cash >= best_price:
+		best.call()
 
 
 func wave_elapsed() -> float:
@@ -873,10 +984,15 @@ func _next_wave() -> void:
 	var advanced := wave < Defs.MAX_WAVE  # after the last wave it just repeats
 	if advanced:
 		wave += 1
-	if advanced and wave % Defs.PERK_EVERY == 0:
-		perk_offer = Perks.pick_three(rng)
-		perk_time = Defs.PERK_SECONDS
-		_event({"type": "perk_offer"})
+	if advanced:
+		_tick_surges()
+	if advanced and wave % Cards.OFFER_EVERY == 0:
+		# a champion's wave offers luckier cards
+		var luck := 1.5 if BattleWaves.boss_for(wave) in Defs.CHAMPIONS and wave % Defs.BOSS_EVERY == 0 else 0.0
+		card_offer = Cards.pick_three(self, rng, luck)
+		card_time = Cards.OFFER_SECONDS
+		if not card_offer.is_empty():
+			_event({"type": "card_offer"})
 	wave_timer += Defs.WAVE_SECONDS
 	coins_earned += wave_coins()
 	_spawn_queue = BattleWaves.plan(wave, rng, tier)
@@ -953,4 +1069,155 @@ func _event(data: Dictionary) -> void:
 func drain_events() -> Array[Dictionary]:
 	var out := events
 	events = []
+	return out
+
+
+# --- Saving a run in progress --------------------------------------------------------------
+## The whole run as plain data (JSON-safe), so the app can be closed mid-run and continued.
+
+const SAVE_VERSION := 1
+const ENEMY_FIELDS := ["id", "kind", "angle", "dist", "hp", "max_hp", "speed", "dps", "armor", "ward", "air", "boss",
+	"cash", "coins", "size", "attacking", "age", "burst", "heal", "push_cd", "aura", "wall_mult", "standoff"]
+
+
+func to_dict() -> Dictionary:
+	var towers: Array = []
+	for slot in slots:
+		var t := slot.tower
+		towers.append(null if t == null else {"weapon": t.weapon, "level": t.level, "start_level": t.start_level,
+			"focus": t.focus, "invested": t.invested, "addons": t.addons.keys(), "cooldown": t.cooldown})
+	var wall_data: Array = []
+	for ring in range(1, walls.size()):
+		var w := walls[ring]
+		wall_data.append({"level": w.level, "max_hp": w.max_hp, "sections": Array(w.sections), "segments": Array(w.segments),
+			"broken": Array(w.broken), "addons": w.addons.keys()})
+	var foes: Array = []
+	for e in enemies:
+		var d := {}
+		for f in ENEMY_FIELDS:
+			d[f] = e.get(f)
+		foes.append(d)
+	var queue: Array = []
+	for entry in _spawn_queue:
+		queue.append([entry[0], entry[1], entry[2]])
+	return {
+		"v": SAVE_VERSION, "tier": tier, "time": time, "wave": wave, "wave_timer": wave_timer, "heal_timer": heal_timer,
+		"cash": cash, "coins_earned": coins_earned, "kinds_seen": kinds_seen.keys(), "kills": kills,
+		"keep_hp": keep_hp, "keep_cooldown": keep_cooldown, "levels": levels, "free_levels": free_levels,
+		"boons": boons, "surges": surges, "cards_taken": cards_taken, "card_offer": Array(card_offer), "card_time": card_time,
+		"phoenix_used": phoenix_used, "bonus_rings": bonus_rings, "outposts": outposts,
+		"power_cd": power_cd, "power_auto": power_auto, "freeze_left": freeze_left, "gold_left": gold_left,
+		"auto_tabs": auto_tabs, "damage_by": damage_by, "kills_by": kills_by, "killed_by": killed_by,
+		"towers": towers, "walls": wall_data, "enemies": foes, "queue": queue, "next_id": _next_id,
+		"rng_seed": str(rng.seed), "rng_state": str(rng.state),
+	}
+
+
+## A run restored from to_dict(), using the profile's current research and workshop.
+static func from_dict(d: Dictionary, p_research: Dictionary, p_workshop: Dictionary) -> Battle:
+	var b := Battle.new(p_research, int(d.get("tier", 1)), 1, p_workshop)
+	b.events.clear()
+	b.time = float(d.get("time", 0.0))
+	b.wave = int(d.get("wave", 1))
+	b.wave_timer = float(d.get("wave_timer", Defs.WAVE_SECONDS))
+	b.heal_timer = float(d.get("heal_timer", 0.0))
+	b.cash = float(d.get("cash", 0.0))
+	b.coins_earned = float(d.get("coins_earned", 0.0))
+	for k in d.get("kinds_seen", []):
+		b.kinds_seen[str(k)] = true
+	b.kills = int(d.get("kills", 0))
+	b.levels = _int_dict(d.get("levels", {}), Upgrades.LIST)
+	b.free_levels = _int_dict(d.get("free_levels", {}), Upgrades.LIST)
+	b.boons = _float_dict(d.get("boons", {}))
+	b.surges = _int_dict(d.get("surges", {}), Cards.LIST)
+	b.cards_taken = _int_dict(d.get("cards_taken", {}), Cards.LIST)
+	b.card_offer.clear()
+	for id in d.get("card_offer", []):
+		if Cards.LIST.has(str(id)):
+			b.card_offer.append(str(id))
+	b.card_time = float(d.get("card_time", 0.0))
+	b.phoenix_used = bool(d.get("phoenix_used", false))
+	b.bonus_rings = int(d.get("bonus_rings", 0))
+	b.outposts = bool(d.get("outposts", false))
+	b.refresh_unlocks()
+	for id in Powers.ORDER:
+		b.power_cd[id] = float(d.get("power_cd", {}).get(id, 0.0))
+		b.power_auto[id] = bool(d.get("power_auto", {}).get(id, false))
+	b.freeze_left = float(d.get("freeze_left", 0.0))
+	b.gold_left = float(d.get("gold_left", 0.0))
+	for tab in d.get("auto_tabs", {}):
+		b.auto_tabs[str(tab)] = bool(d["auto_tabs"][tab])
+	b.damage_by = _float_dict(d.get("damage_by", {}))
+	b.kills_by = _int_dict(d.get("kills_by", {}), {})
+	b.killed_by = str(d.get("killed_by", ""))
+	var towers: Array = d.get("towers", [])
+	for i in mini(towers.size(), b.slots.size()):
+		var t: Variant = towers[i]
+		if t is Dictionary and Defs.WEAPONS.has(str(t.get("weapon", ""))):
+			var tower := Tower.new()
+			tower.weapon = str(t["weapon"])
+			tower.level = int(t.get("level", 1))
+			tower.start_level = int(t.get("start_level", 1))
+			tower.focus = str(t.get("focus", ""))
+			tower.invested = float(t.get("invested", 0.0))
+			tower.cooldown = float(t.get("cooldown", 0.0))
+			for a in t.get("addons", []):
+				if Defs.ADDONS.has(str(a)):
+					tower.addons[str(a)] = true
+			b.slots[i].tower = tower
+	var wall_data: Array = d.get("walls", [])
+	for i in mini(wall_data.size(), b.walls.size() - 1):
+		var src: Dictionary = wall_data[i]
+		var w := b.walls[i + 1]
+		w.level = int(src.get("level", 0))
+		w.max_hp = float(src.get("max_hp", 0.0))
+		var n := w.sections.size()
+		for k in n:
+			w.sections[k] = bool(src.get("sections", [])[k]) if k < src.get("sections", []).size() else false
+			w.segments[k] = float(src.get("segments", [])[k]) if k < src.get("segments", []).size() else 0.0
+			w.broken[k] = bool(src.get("broken", [])[k]) if k < src.get("broken", []).size() else false
+		for a in src.get("addons", []):
+			if Defs.WALL_ADDONS.has(str(a)):
+				w.addons[str(a)] = true
+	b.enemies.clear()
+	for src in d.get("enemies", []):
+		if not (src is Dictionary) or not Defs.ENEMIES.has(str(src.get("kind", ""))):
+			continue
+		var e := Enemy.new()
+		for f in ENEMY_FIELDS:
+			if src.has(f):
+				var v: Variant = src[f]
+				match typeof(e.get(f)):
+					TYPE_INT: e.set(f, int(v))
+					TYPE_BOOL: e.set(f, bool(v))
+					TYPE_STRING: e.set(f, str(v))
+					_: e.set(f, float(v))
+		b.enemies.append(e)
+	b._spawn_queue.clear()
+	for entry in d.get("queue", []):
+		if entry is Array and entry.size() == 3 and Defs.ENEMIES.has(str(entry[1])):
+			b._spawn_queue.append([float(entry[0]), str(entry[1]), float(entry[2])])
+	b._next_id = int(d.get("next_id", 1))
+	b.keep_hp = clampf(float(d.get("keep_hp", b.keep_max_hp())), 1.0, b.keep_max_hp())
+	b.keep_cooldown = float(d.get("keep_cooldown", 0.0))
+	if d.has("rng_seed"):
+		b.rng.seed = int(str(d["rng_seed"]))
+		b.rng.state = int(str(d["rng_state"]))
+	return b
+
+
+static func _int_dict(src: Variant, known: Dictionary) -> Dictionary:
+	var out := {}
+	if src is Dictionary:
+		for k in src:
+			if known.is_empty() or known.has(str(k)):
+				out[str(k)] = int(src[k])
+	return out
+
+
+static func _float_dict(src: Variant) -> Dictionary:
+	var out := {}
+	if src is Dictionary:
+		for k in src:
+			out[str(k)] = float(src[k])
 	return out

@@ -1,175 +1,330 @@
 class_name BattleScreen
 extends Control
-## A run: the HUD on top, the battlefield in the middle (tap an empty foundation to build there,
-## or a tower to upgrade it) and the upgrade panel at the bottom. Coins are banked into the
-## profile every wave, so closing the app mid-run never loses them.
+## A run. The battlefield fills the whole screen, edge to edge (under the Dynamic Island and the
+## home bar). Floating over its top: cash, coins, speed, lab and pause, then the time-of-day dial,
+## running card surges and a boss bar. At the bottom a wood dock: the Keep's health, the wave
+## and its threat (a raider's health and damage), the six tabs, and the upgrade panel, which
+## folds away when its open tab is tapped again. Tap a foundation to build, a tower to upgrade
+## it, a wall to see it; drag to look around and pinch to zoom (both spring back).
+##
+## The run is saved into the profile every wave and whenever the app goes to the background, so
+## it can be continued from the menu. Coins are banked into the profile every wave as well.
 
 signal finished(goto: String)  ## "menu", "research" or "again"
 
-const PANEL_HEIGHT := 340.0
+const FOLD_SECONDS := 0.25
 
 var tier := 1
 var battle: Battle
 var view: BattleView
 
-var _speed_index := 0
+var _saved: Dictionary
 var _banked := 0.0
 var _cash_label: Label
 var _coin_label: Label
 var _speed_button: Button
 var _hp_meter: Meter
 var _wave_meter: Meter
+var _threat_hp: Label
+var _threat_hit: Label
 var _panel: BattlePanel
 var _banner: Label
 var _banner_time := 0.0
 var _field: Control
+var _top: VBoxContainer
+var _dock: PanelContainer
+var _dock_style: StyleBoxFlat
 var _overlay: Control
-var _tutorial: Tutorial
 var _early_button: Button
 var _boss_meter: Meter
-var _perk_overlay: Control
-var _hud_style: StyleBoxFlat
-var _sky: SkyButton
-var _panel_style: StyleBoxFlat
-var _perk_label: Label
+var _surge_label: Label
+var _picker: CardPicker
+var _dial: DayDial
+var _fold := 1.0  ## 1 = panel open, 0 = folded away (animated)
+var _insets := Vector4.ZERO
 
 
-func _init(p_tier: int) -> void:
+func _init(p_tier: int, saved: Dictionary = {}) -> void:
 	tier = p_tier
+	_saved = saved
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 
 
 func _ready() -> void:
 	# live references: research and workshop levels finished mid-run apply at once
-	battle = Battle.new(Profile.data.research, tier, 0, Profile.data.workshop)
-	battle.hero = Profile.data.run_hero()
+	if _saved.is_empty():
+		battle = Battle.new(Profile.data.research, tier, 0, Profile.data.workshop)
+	else:
+		battle = Battle.from_dict(_saved, Profile.data.research, Profile.data.workshop)
+		tier = battle.tier
+	_banked = battle.coins_earned  # coins of a continued run were banked as it went
 	Profile.changed.connect(battle.refresh_unlocks)
 	Profile.data.refresh_missions(Missions.today())
-	var bg := Kit.color_rect(Pal.WOOD)
+	var bg := Kit.color_rect(Pal.GRASS_DARK)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-	# Edge to edge: the wood bar runs up under the status bar / Dynamic Island and the wood panel
-	# down under the home bar; only their contents keep clear of those (see _apply_insets).
-	var column := Kit.vbox(0)
-	column.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(column)
-	column.add_child(_build_hud())
-	column.add_child(_build_field())
-	column.add_child(_build_panel())
+	add_child(_build_field())
+	add_child(_build_top())
+	add_child(_build_dock())
 	_banner = Kit.heading("", 48, Pal.WHITE)
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART  # long enemy names wrap instead of running off screen
 	add_child(_banner)
-	_show_banner("Wave 1", Pal.WHITE)
-	if not Profile.data.tutorial_done:
-		_tutorial = Tutorial.new(battle, view)
-		_field.add_child(_tutorial)
-		_tutorial.anchor_left = 0.0
-		_tutorial.anchor_right = 1.0
-		_tutorial.anchor_top = 1.0
-		_tutorial.anchor_bottom = 1.0
-		_tutorial.offset_left = 12
-		_tutorial.offset_right = -12
-		_tutorial.offset_bottom = -12
-		_tutorial.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_update_hud()
+	_show_banner("Wave %d" % battle.wave if _saved.is_empty() else "Welcome back!\nWave %d" % battle.wave, Pal.WHITE)
 	_apply_insets()
 	get_viewport().size_changed.connect(_apply_insets)
+	_update_hud()
+	if not battle.card_offer.is_empty():
+		_offer_cards.call_deferred()
 
 
-## Pads the top bar and bottom panel by the phone's unsafe areas (notch, home bar, corners).
 func _apply_insets() -> void:
-	var insets := SafeMargin.insets(get_viewport())
-	_hud_style.content_margin_top = 8 + insets.y
-	_hud_style.content_margin_left = 14 + insets.x
-	_hud_style.content_margin_right = 14 + insets.z
-	_panel_style.content_margin_bottom = 10 + insets.w
-	_panel_style.content_margin_left = 14 + insets.x
-	_panel_style.content_margin_right = 14 + insets.z
+	_insets = SafeMargin.insets(get_viewport())
+	_dock_style.content_margin_bottom = 8 + _insets.w
+	_dock_style.content_margin_left = 12 + _insets.x
+	_dock_style.content_margin_right = 12 + _insets.z
 
 
-func _build_hud() -> Control:
-	var hud := PanelContainer.new()
-	var style := Kit.box(Pal.WOOD, Pal.INK, 0, 0)
-	style.border_width_bottom = 4
-	style.content_margin_left = 14
-	style.content_margin_right = 14
-	style.content_margin_top = 8
-	style.content_margin_bottom = 10
-	hud.add_theme_stylebox_override("panel", style)
-	_hud_style = style
-	var v := Kit.vbox(8)
-	hud.add_child(v)
-	var top := Kit.hbox(8)
-	v.add_child(top)
-	var cash: Array = Kit.pill("cash", Pal.CASH)
-	_cash_label = cash[1]
-	_cash_label.add_theme_font_size_override("font_size", 28)
-	_cash_label.custom_minimum_size.x = 110
-	top.add_child(cash[0])
-	var coins: Array = Kit.pill("coin", Pal.GOLD)
-	_coin_label = coins[1]
-	top.add_child(coins[0])
-	top.add_child(Kit.spacer(true))
-	_speed_button = Kit.button("1x", Kit.Btn.SECONDARY, 22, 50)
-	_speed_button.custom_minimum_size.x = 64
-	_speed_button.pressed.connect(_cycle_speed)
-	top.add_child(_speed_button)
-	var lab := Kit.button("Lab", Kit.Btn.PRIMARY, 20, 50)
-	lab.custom_minimum_size.x = 62
-	lab.pressed.connect(_open_lab)
-	top.add_child(lab)
-	var pause := Kit.button("II", Kit.Btn.PRIMARY, 22, 50)
-	pause.custom_minimum_size.x = 56
-	pause.pressed.connect(_pause)
-	top.add_child(pause)
-	var bars := Kit.hbox(8)
-	v.add_child(bars)
-	bars.add_child(Kit.icon("heart", 30))
-	_hp_meter = Meter.new(Color("#ff4d4d"), 32, 18)
-	_hp_meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hp_meter.size_flags_stretch_ratio = 1.5
-	bars.add_child(_hp_meter)
-	_wave_meter = Meter.new(Color("#3fb6ff"), 32, 18)
-	_wave_meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bars.add_child(_wave_meter)
-	_early_button = Kit.button(">>", Kit.Btn.BUY, 18, 36)
-	_early_button.custom_minimum_size.x = 52
-	_early_button.tooltip_text = "Call the next wave now for bonus cash"
-	_early_button.pressed.connect(func() -> void: battle.call_next_wave())
-	bars.add_child(_early_button)
-	return hud
-
+# --- Building the screen ------------------------------------------------------------------
 
 func _build_field() -> Control:
 	_field = Control.new()
 	_field.clip_contents = true
-	_field.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_field.set_anchors_preset(Control.PRESET_FULL_RECT)
 	view = BattleView.new()
 	_field.add_child(view)
 	view.setup(battle)
 	view.day_mode = Profile.data.day_mode
 	view.event.connect(_on_battle_event)
-	_field.gui_input.connect(_on_field_input)
-	_boss_meter = Meter.new(Color("#ff7a2a"), 30, 16)
-	_boss_meter.anchor_left = 0.0
-	_boss_meter.anchor_right = 1.0
-	_boss_meter.offset_left = 60
-	_boss_meter.offset_right = -60
-	_boss_meter.offset_top = 8
-	_boss_meter.offset_bottom = 38
-	_boss_meter.visible = false
-	_field.add_child(_boss_meter)
-	_sky = SkyButton.new()
-	_sky.anchor_left = 1.0
-	_sky.anchor_right = 1.0
-	_sky.offset_left = -60
-	_sky.offset_right = -8
-	_sky.offset_top = 8
-	_sky.offset_bottom = 60
-	_sky.pressed.connect(_open_day_picker)
-	_field.add_child(_sky)
+	view.tapped.connect(_on_tap)
+	_field.gui_input.connect(view.field_input)
 	return _field
+
+
+func _build_top() -> Control:
+	_top = Kit.vbox(6)
+	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var row := Kit.hbox(8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top.add_child(row)
+	var cash: Array = Kit.pill("cash", Pal.CASH)
+	_cash_label = cash[1]
+	_cash_label.add_theme_font_size_override("font_size", 26)
+	_cash_label.custom_minimum_size.x = 96
+	row.add_child(cash[0])
+	var coins: Array = Kit.pill("coin", Pal.GOLD)
+	_coin_label = coins[1]
+	_coin_label.add_theme_font_size_override("font_size", 22)
+	row.add_child(coins[0])
+	row.add_child(Kit.spacer(true))
+	_speed_button = Kit.button("1x", Kit.Btn.SECONDARY, 20, 48)
+	_speed_button.custom_minimum_size.x = 62
+	Kit.tighten(_speed_button, 4.0)
+	_speed_button.pressed.connect(_open_speed)
+	row.add_child(_speed_button)
+	var lab := Kit.button("Lab", Kit.Btn.PRIMARY, 20, 48)
+	lab.custom_minimum_size.x = 58
+	Kit.tighten(lab, 4.0)
+	lab.pressed.connect(_open_lab)
+	row.add_child(lab)
+	var pause := Kit.icon_button("pause", Kit.Btn.PRIMARY, 48, 24)
+	pause.pressed.connect(_pause)
+	row.add_child(pause)
+	var second := Kit.hbox(8)
+	second.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top.add_child(second)
+	_surge_label = Kit.label("", 15, Pal.GOLD, Fonts.heading(), HORIZONTAL_ALIGNMENT_LEFT, true)
+	_surge_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_surge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	second.add_child(_surge_label)
+	_dial = DayDial.new()
+	_dial.pressed.connect(_open_day_picker)
+	second.add_child(_dial)
+	_boss_meter = Meter.new(Color("#ff7a2a"), 30, 16)
+	_boss_meter.visible = false
+	_top.add_child(_boss_meter)
+	return _top
+
+
+func _build_dock() -> Control:
+	_dock = PanelContainer.new()
+	_dock_style = Kit.box(Pal.WOOD, Pal.INK, 22, 3)
+	_dock_style.border_width_bottom = 0
+	_dock_style.border_width_left = 0
+	_dock_style.border_width_right = 0
+	_dock_style.corner_radius_bottom_left = 0
+	_dock_style.corner_radius_bottom_right = 0
+	_dock_style.content_margin_top = 10
+	_dock.add_theme_stylebox_override("panel", _dock_style)
+	var col := Kit.vbox(8)
+	_dock.add_child(col)
+	col.add_child(_build_bars())
+	_panel = BattlePanel.new(battle)
+	_panel.close_slot.connect(_select_slot.bind(-1))
+	col.add_child(_panel)
+	return _dock
+
+
+## The Keep's health and the wave, right above the tabs: what to watch while upgrading.
+func _build_bars() -> Control:
+	var bars := Kit.hbox(6)
+	bars.add_child(Kit.icon("heart", 26))
+	_hp_meter = Meter.new(Color("#ff4d4d"), 32, 16)
+	_hp_meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hp_meter.size_flags_stretch_ratio = 1.2
+	bars.add_child(_hp_meter)
+	_wave_meter = Meter.new(Color("#3fb6ff"), 32, 16)
+	_wave_meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bars.add_child(_wave_meter)
+	# the wave's threat: one raider's health and damage, coloured against what you have
+	var threat := Kit.vbox(-2)
+	threat.custom_minimum_size.x = 86
+	threat.tooltip_text = "A raider this wave: its health, and the damage it deals a second"
+	_threat_hp = Kit.label("", 15, Pal.WHITE, Fonts.heading(), HORIZONTAL_ALIGNMENT_LEFT, true)
+	_threat_hit = Kit.label("", 15, Pal.WHITE, Fonts.heading(), HORIZONTAL_ALIGNMENT_LEFT, true)
+	for pair in [[Kit.icon("heart", 16), _threat_hp], [Icons.make("attack", 16), _threat_hit]]:
+		var line := Kit.hbox(3)
+		line.add_child(pair[0])
+		line.add_child(pair[1])
+		threat.add_child(line)
+	bars.add_child(threat)
+	_early_button = Kit.icon_button("speed", Kit.Btn.BUY, 40, 20)
+	_early_button.tooltip_text = "Call the next wave now for bonus cash"
+	_early_button.pressed.connect(func() -> void: battle.call_next_wave())
+	bars.add_child(_early_button)
+	return bars
+
+
+# --- Every frame ---------------------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	_fold = move_toward(_fold, 1.0 if _panel.open else 0.0, delta / FOLD_SECONDS)
+	var eased := _fold * _fold * (3.0 - 2.0 * _fold)
+	_panel.body.custom_minimum_size.y = BattlePanel.BODY_HEIGHT * eased
+	_panel.body.visible = _fold > 0.01
+	_place()
+	view.layout(_field.size, _top.position.y + _top.size.y, size.y - _dock.position.y)
+	_dial.phase = view.day_phase()
+	_dial.night = view.night_amount()
+	_update_boss_bar()
+	if _picker != null and battle.card_offer.is_empty():
+		_picker.queue_free()
+		_picker = null
+	_update_hud()
+	if _banner_time > 0.0:
+		_banner_time -= delta
+		_banner.modulate.a = clampf(_banner_time / 0.4, 0.0, 1.0)
+	_banner.size.x = size.x
+	_banner.position = Vector2(0, _top.position.y + _top.size.y + 20.0)
+
+
+## Puts the floating top bar under the status bar and the dock on the bottom edge.
+func _place() -> void:
+	var w := size.x
+	_top.position = Vector2(12 + _insets.x, _insets.y + 6)
+	_top.size = Vector2(w - 24 - _insets.x - _insets.z, 0)
+	_top.size.y = _top.get_combined_minimum_size().y
+	var h := _dock.get_combined_minimum_size().y
+	_dock.size = Vector2(w, h)
+	_dock.position = Vector2(0, size.y - h)
+
+
+func _update_hud() -> void:
+	_cash_label.text = Num.cash(battle.cash)
+	_coin_label.text = Num.fmt(floorf(Profile.data.coins + battle.coins_earned - _banked))
+	_hp_meter.set_state(battle.keep_hp / battle.keep_max_hp(), "%s / %s" % [Num.fmt(battle.keep_hp), Num.fmt(battle.keep_max_hp())])
+	_wave_meter.set_state(battle.wave_elapsed() / Defs.WAVE_SECONDS, "Wave %d" % battle.wave)
+	_early_button.disabled = not battle.can_call_early()
+	_speed_button.text = Num.speed(view.speed) + "x"
+	_update_threat()
+	var parts: Array[String] = []
+	for id in battle.surges:
+		parts.append("%s · %d" % [Cards.LIST[id]["name"], int(battle.surges[id])])
+	_surge_label.text = "  ".join(parts)
+
+
+## A raider of this wave: its health (green when the Keep kills it in one shot, red when it
+## takes many) and the damage it deals a second (green when the Keep's regeneration outheals
+## it, red when it would chew through a tenth of the Keep's health in a second).
+func _update_threat() -> void:
+	var def: Dictionary = Defs.ENEMIES["footman"]
+	var mult := Defs.tier_enemy_mult(tier)
+	var hp: float = def["hp"] * Upgrades.enemy_scale(battle.wave, battle.siege()) * mult
+	var hit: float = def["dps"] * Upgrades.dps_scale(battle.wave, battle.siege()) * sqrt(mult)
+	_threat_hp.text = Num.fmt(hp)
+	_threat_hit.text = Num.fmt(hit) + "/s"
+	var shots := hp / maxf(battle.keep_damage(), 0.001)
+	_threat_hp.add_theme_color_override("font_color", Pal.CASH if shots <= 1.0 else (Pal.GOLD if shots <= 4.0 else Color("#ff6b5a")))
+	var share := hit / maxf(battle.keep_max_hp(), 0.001)
+	var heal := battle.keep_regen() / maxf(battle.keep_max_hp(), 0.001)
+	_threat_hit.add_theme_color_override("font_color", Pal.CASH if share <= heal else (Pal.GOLD if share <= 0.1 else Color("#ff6b5a")))
+
+
+# --- Field taps ----------------------------------------------------------------------------
+
+func _on_tap(pos: Vector2) -> void:
+	var slot := view.slot_at(pos)
+	if slot >= 0:
+		Input.vibrate_handheld(12)
+		_select_slot(slot)
+		return
+	var section := view.section_at(pos)
+	if section.x > 0:
+		_select_section(section)
+	else:
+		_select_slot(-1)
+
+
+func _select_slot(index: int) -> void:
+	view.selected_slot = index
+	view.selected_section = Vector2i(-1, -1)
+	_panel.show_slot(index)
+
+
+func _select_section(section: Vector2i) -> void:
+	view.selected_slot = -1
+	view.selected_section = section
+	_panel.show_section(section.x, section.y)
+
+
+# --- Popups --------------------------------------------------------------------------------
+
+## Game speed: a slider from 1x to the fastest researched, in half steps.
+func _open_speed() -> void:
+	var top := Research.max_speed(Profile.data.level("game_speed"))
+	if top <= 1.0:
+		_show_banner("Research Game speed\nto play faster", Pal.WHITE, 2.0)
+		return
+	var holder := [null]
+	var body := Kit.vbox(14)
+	body.add_child(Kit.heading("Game speed", 40, Pal.WHITE))
+	var value := Kit.heading(Num.speed(view.speed) + "x", 56, Pal.GOLD)
+	body.add_child(value)
+	var slider := HSlider.new()
+	slider.min_value = 1.0
+	slider.max_value = top
+	slider.step = Research.SPEED_STEP
+	slider.value = view.speed
+	slider.custom_minimum_size = Vector2(380, 48)
+	slider.focus_mode = Control.FOCUS_NONE
+	var track := Kit.box(Color("#4a2a16"), Pal.INK, 10, 3)
+	track.content_margin_top = 8
+	track.content_margin_bottom = 8
+	slider.add_theme_stylebox_override("slider", track)
+	var filled := Kit.box(Color("#4aa3ff"), Pal.INK, 10, 3)
+	filled.content_margin_top = 8
+	filled.content_margin_bottom = 8
+	slider.add_theme_stylebox_override("grabber_area", filled)
+	slider.add_theme_stylebox_override("grabber_area_highlight", filled)
+	slider.value_changed.connect(func(v: float) -> void:
+		view.speed = v
+		value.text = Num.speed(v) + "x")
+	body.add_child(slider)
+	body.add_child(Kit.para("Research Game speed in the labs to go faster (up to 10x).", 17, Pal.WHITE, Fonts.bold(), HORIZONTAL_ALIGNMENT_CENTER, true))
+	var close := Kit.button("Done", Kit.Btn.PRIMARY, 26, 62)
+	close.pressed.connect(func() -> void: holder[0].queue_free())
+	body.add_child(close)
+	holder[0] = Kit.modal(self, body)
 
 
 func _open_day_picker() -> void:
@@ -185,86 +340,19 @@ func _open_day_picker() -> void:
 	holder[0] = Kit.modal(self, body)
 
 
-func _build_panel() -> Control:
-	var box := PanelContainer.new()
-	var style := Kit.box(Pal.WOOD, Pal.INK, 22, 3)
-	style.border_width_bottom = 0
-	style.border_width_left = 0
-	style.border_width_right = 0
-	style.corner_radius_bottom_left = 0
-	style.corner_radius_bottom_right = 0
-	style.content_margin_top = 12
-	box.add_theme_stylebox_override("panel", style)
-	_panel_style = style
-	box.custom_minimum_size.y = PANEL_HEIGHT
-	_panel = BattlePanel.new(battle)
-	_panel.close_slot.connect(_select_slot.bind(-1))
-	box.add_child(_panel)
-	return box
-
-
-func _process(delta: float) -> void:
-	view.layout(_field.size)
-	_sky.night = view.night_amount()
-	_sky.warmth = view.warmth()
-	_update_boss_bar()
-	if _perk_overlay != null:
-		if battle.perk_offer.is_empty():
-			_perk_overlay.queue_free()
-			_perk_overlay = null
-		else:
-			_perk_label.text = "Picked for you in %ds" % int(ceil(battle.perk_time))
-	_update_hud()
-	if _banner_time > 0.0:
-		_banner_time -= delta
-		_banner.modulate.a = clampf(_banner_time / 0.4, 0.0, 1.0)
-	_banner.size.x = size.x
-	_banner.position = Vector2(0, _field.global_position.y + 24.0)
-
-
-func _update_hud() -> void:
-	_cash_label.text = Num.cash(battle.cash)
-	_coin_label.text = Num.fmt(Profile.data.coins + battle.coins_earned - _banked)
-	_hp_meter.set_state(battle.keep_hp / battle.keep_max_hp(), "%s / %s" % [Num.fmt(battle.keep_hp), Num.fmt(battle.keep_max_hp())])
-	_wave_meter.set_state(battle.wave_elapsed() / Defs.WAVE_SECONDS, "Wave %d" % battle.wave)
-	_early_button.disabled = not battle.can_call_early()
-
-
-func _on_field_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var slot := view.slot_at(event.position)
-		if slot >= 0:
-			Input.vibrate_handheld(12)
-			_select_slot(slot)
-			return
-		var section := view.section_at(event.position)
-		if section.x > 0:
-			_select_section(section)
-		else:
-			_select_slot(-1)
-
-
-func _select_slot(index: int) -> void:
-	view.selected_slot = index
-	view.selected_section = Vector2i(-1, -1)
-	_panel.show_slot(index)
-
-
-func _select_section(section: Vector2i) -> void:
-	view.selected_slot = -1
-	view.selected_section = section
-	_panel.show_section(section.x, section.y)
-
-
-## Cycles 1x, 2x ... up to the fastest speed researched in the labs.
-func _cycle_speed() -> void:
-	var top := Research.max_speed(Profile.data.level("game_speed"))
-	if top <= 1:
-		_show_banner("Research Game speed\nto play faster", Pal.WHITE, 2.0)
+## The card choice (every 25 waves). Rerolling costs gems.
+func _offer_cards() -> void:
+	if _picker != null or battle.card_offer.is_empty():
 		return
-	_speed_index = (_speed_index + 1) % top
-	view.speed = 1.0 + _speed_index
-	_speed_button.text = "%dx" % (1 + _speed_index)
+	_picker = CardPicker.make(battle)
+	_picker.reroll.connect(func() -> void:
+		if Profile.data.gems >= Cards.REROLL_GEMS and battle.reroll_cards():
+			Profile.data.gems -= Cards.REROLL_GEMS
+			Profile.save_game()
+			_picker.queue_free()
+			_picker = null
+			_offer_cards())
+	add_child(_picker)
 
 
 func _show_banner(text: String, color: Color, seconds: float = 1.6) -> void:
@@ -289,32 +377,7 @@ func _update_boss_bar() -> void:
 		_boss_meter.set_state(boss.hp / boss.max_hp, "%s  %s" % [Defs.ENEMY_ROSTER[boss.kind]["name"], Num.fmt(maxf(boss.hp, 0.0))])
 
 
-## Every 100 waves: three perks to choose from, picked at random when the timer runs out.
-func _offer_perks() -> void:
-	if _perk_overlay != null:
-		return
-	var body := Kit.vbox(10)
-	body.add_child(Kit.heading("Choose a perk", 34, Pal.GOLD))
-	_perk_label = Kit.label("", 18, Pal.WHITE, Fonts.bold(), HORIZONTAL_ALIGNMENT_CENTER, true)
-	body.add_child(_perk_label)
-	for id in battle.perk_offer:
-		var p: Dictionary = Perks.LIST[id]
-		var b := Kit.button("%s: %s" % [p["name"], p["about"]], Kit.Btn.PRIMARY, 18, 58)
-		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		b.pressed.connect(func() -> void: battle.choose_perk(id))
-		body.add_child(b)
-	var reroll := Kit.button("New choices: %d gems" % Battle.REROLL_GEMS, Kit.Btn.SECONDARY, 18, 50)
-	reroll.disabled = Profile.data.gems < Battle.REROLL_GEMS
-	reroll.pressed.connect(func() -> void:
-		if Profile.data.gems >= Battle.REROLL_GEMS and battle.reroll_perks():
-			Profile.data.gems -= Battle.REROLL_GEMS
-			Profile.save_game()
-			_perk_overlay.queue_free()
-			_perk_overlay = null
-			_offer_perks())
-	body.add_child(reroll)
-	_perk_overlay = Kit.modal(self, body, 480)
-
+# --- Battle events -------------------------------------------------------------------------
 
 func _on_battle_event(e: Dictionary) -> void:
 	_track_missions(e)
@@ -322,19 +385,25 @@ func _on_battle_event(e: Dictionary) -> void:
 		"gem":
 			Sfx.play("coin", 0.0)
 			view.fx.float_text(BattleView.proj(e["pos"]) + Vector2(0, -26), "+1 gem", Pal.ARCANE, 1.8, 9)
-		"perk_offer":
-			_offer_perks()
-		"perk_chosen":
-			_show_banner(Perks.LIST[e["id"]]["name"] + "!", Pal.GOLD)
+		"card_offer":
+			_offer_cards()
+		"card_chosen":
+			var c: Dictionary = Cards.LIST[e["id"]]
+			_show_banner(c["name"] + "!", Color(Cards.RARITIES[c["rarity"]]["color"]), 1.8)
+		"surge_over":
+			_show_banner(Cards.LIST[e["id"]]["name"] + " fades", Pal.WHITE, 1.4)
+		"phoenix":
+			_show_banner("The Keep rises!", Pal.ORANGE, 2.4)
+		"ring_opened":
+			_show_banner("Ring %d opened!" % e["ring"], Pal.GOLD, 2.0)
 		"power":
-			var title: String = Heroes.LIST[e["id"]]["ability"] if Heroes.LIST.has(e["id"]) else Powers.LIST[e["id"]]["name"]
-			_show_banner(title + "!", Pal.CYAN, 1.2)
+			_show_banner(Powers.LIST[e["id"]]["name"] + "!", Pal.CYAN, 1.2)
 		"wave":
-			_bank_coins()
 			var gems := Profile.data.reach_wave(tier, e["wave"])
 			if gems > 0:
 				Sfx.play("research_done", 0.0)
-				view.fx.float_text(Vector2(0, -56), "Milestone! +%d gems" % gems, Pal.ARCANE, 2.4, 9)
+				view.fx.float_text(Vector2(0, -56), "+%d gems" % gems, Pal.ARCANE, 2.4, 9)
+			_save_run()  # (banks the wave's coins too)
 			Sfx.play("boss" if e["boss"] else "wave", 0.0)
 			var fresh := _new_enemy(e["wave"])
 			if fresh != "" and not e["boss"]:
@@ -401,6 +470,16 @@ func _bank_coins() -> void:
 	Profile.save_game()
 
 
+## Keeps the run in the profile so it can be continued after the app closes.
+func _save_run() -> void:
+	_bank_coins()  # a continued run counts its coins as banked, so bank them first
+	if battle.over:
+		Profile.data.saved_run = {}
+	else:
+		Profile.data.saved_run = battle.to_dict()
+	Profile.save_game()
+
+
 func _exit_tree() -> void:
 	if Profile.changed.is_connected(battle.refresh_unlocks):
 		Profile.changed.disconnect(battle.refresh_unlocks)
@@ -409,8 +488,8 @@ func _exit_tree() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_PAUSED and battle != null:
-		_bank_coins()
+	if (what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST) and battle != null:
+		_save_run()
 
 
 # --- Pause and game over ------------------------------------------------------------------------
@@ -425,6 +504,12 @@ func _pause() -> void:
 	var resume := Kit.button("Resume", Kit.Btn.PRIMARY, 26, 72)
 	resume.pressed.connect(_resume)
 	body.add_child(resume)
+	var later := Kit.button("Menu (continue later)", Kit.Btn.SECONDARY, 22, 62)
+	later.pressed.connect(func() -> void:
+		_close_overlay()
+		_save_run()
+		finished.emit("menu"))
+	body.add_child(later)
 	var settings := Kit.button("Settings", Kit.Btn.SECONDARY, 24, 62)
 	settings.pressed.connect(func() -> void:
 		_close_overlay()
@@ -445,9 +530,13 @@ func _resume() -> void:
 
 func _end_run() -> void:
 	_close_overlay()
+	if _picker != null:
+		_picker.queue_free()
+		_picker = null
 	view.paused = true
 	battle.over = true
 	_bank_coins()
+	Profile.data.saved_run = {}
 	var record := Profile.data.record_run(tier, battle.wave, battle.kills)
 	Profile.save_game()
 	_open_overlay(RunSummary.build(battle, tier, record, _banked, finished.emit))

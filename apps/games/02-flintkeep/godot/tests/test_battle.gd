@@ -19,7 +19,7 @@ func _run(b: Battle, seconds: float) -> void:
 
 func test_fortress_layout_grows_outward() -> void:
 	var b := _battle()
-	eq(b.slots.size(), 4 + 4 + 6 + 8, "rings of 4, 4, 6 and 8 towers")
+	eq(b.slots.size(), 4 + 4 + 6 + 8 + Defs.OUTPOST_COUNT, "rings of 4, 4, 6 and 8 towers, and the outposts")
 	eq(b.rings_unlocked, 1)
 	check(b.slot_open(0), "ring 1 is open")
 	check(not b.slot_open(4), "ring 2 starts locked")
@@ -323,7 +323,7 @@ func test_multishot_and_bounce_hit_more_enemies() -> void:
 	var b := _battle()
 	b.levels["multishot"] = 40
 	b.levels["bounce"] = 40
-	b.perk["multishot"] = 0.5  # 80% + 50%: always
+	b.boons["multishot"] = 0.15  # 80% + 15%: 95%
 	for i in 4:
 		var e := b.spawn("footman", 0.1 * i)
 		e.dist = 30.0
@@ -339,7 +339,7 @@ func test_multishot_and_bounce_hit_more_enemies() -> void:
 func test_pushback_knocks_ground_enemies_back() -> void:
 	var b := _battle()
 	b.levels["push_chance"] = 40
-	b.perk["push"] = 0.5
+	b.boons["push"] = 0.15
 	var e := b.spawn("footman", 0.0)
 	e.dist = 40.0
 	e.hp = 1e9
@@ -348,18 +348,91 @@ func test_pushback_knocks_ground_enemies_back() -> void:
 	check(e.dist > 40.0, "pushed back (now %.1f)" % e.dist)
 
 
-func test_a_perk_is_offered_every_fifty_waves_and_picked_if_ignored() -> void:
+func test_cards_are_offered_every_25_waves_and_picked_if_ignored() -> void:
 	var b := _battle()
 	b.levels["health"] = 300  # survive long enough to watch the timer
 	b.keep_hp = b.keep_max_hp()
-	b.wave = Defs.PERK_EVERY - 1
+	b.wave = Cards.OFFER_EVERY - 1
 	b.wave_timer = 0.01
 	b.step(0.05)
-	eq(b.wave, Defs.PERK_EVERY)
-	eq(b.perk_offer.size(), 3, "three perks on offer")
-	_run(b, Defs.PERK_SECONDS + 0.5)
-	check(b.perk_offer.is_empty(), "one was picked at random when time ran out")
-	check(not b.perk.is_empty(), "and it applies")
+	eq(b.wave, Cards.OFFER_EVERY)
+	eq(b.card_offer.size(), 3, "three cards on offer")
+	var ids := {}
+	for id in b.card_offer:
+		ids[id] = true
+	eq(ids.size(), 3, "all different")
+	_run(b, Cards.OFFER_SECONDS + 0.5)
+	check(b.card_offer.is_empty(), "one was picked at random when time ran out")
+	check(not b.cards_taken.is_empty(), "and it was taken")
+
+
+func test_cards_that_would_do_nothing_are_not_offered() -> void:
+	var b := _battle()
+	b.boons["multishot"] = 0.15
+	b.levels["multishot"] = 40
+	check(not Cards.can_offer(b, "split"), "multishot is at the card cap")
+	check(Cards.can_offer(b, "ricochet"), "bounce is not")
+	check(not Cards.can_offer(b, "engineers"), "no towers to raise")
+	check(not Cards.can_offer(b, "masons"), "no walls to strengthen")
+	b.apply_card("phoenix")
+	check(not Cards.can_offer(b, "phoenix"), "unique cards come once")
+	for i in 40:
+		var offer := Cards.pick_three(b, b.rng)
+		check(not offer.has("split") and not offer.has("phoenix"), "never offered")
+
+
+func test_cards_break_upgrade_caps() -> void:
+	var b := _battle()
+	b.levels["multishot"] = 40
+	near(b.multishot_chance(), 0.8, 0.001, "the upgrade stops at 80%")
+	b.apply_card("split")
+	near(b.multishot_chance(), 0.84, 0.001, "a card takes it to 84%")
+	near(b.crit_chance(), Battle.CRIT_BASE, 0.001, "crit chance is not an upgrade")
+	b.apply_card("precision")
+	near(b.crit_chance(), Battle.CRIT_BASE + 0.1, 0.001, "cards add it")
+	b.levels["targets"] = 10
+	eq(b.multishot_targets(), 11, "11 extra targets from upgrades")
+	b.apply_card("fan")
+	eq(b.multishot_targets(), 12, "a card adds one more")
+
+
+func test_surges_last_a_few_waves() -> void:
+	var b := _battle()
+	var base := b.keep_damage()
+	b.apply_card("titan")
+	near(b.keep_damage(), base * 10.0, 0.001, "×10 damage")
+	for i in 5:
+		b.wave_timer = 0.0
+		b.step(0.01)
+	check(not b.surges.has("titan"), "gone after 5 waves")
+	near(b.keep_damage(), base, 0.001, "back to normal")
+
+
+func test_work_cards_change_the_fortress() -> void:
+	var b := _battle()
+	b.apply_card("new_ring")
+	eq(b.rings_unlocked, 2, "a second ring for this run")
+	check(not b.slot_open(b.slots.size() - 1), "outposts are closed")
+	b.apply_card("outposts")
+	check(b.slot_open(b.slots.size() - 1), "outposts open")
+	b.cash = 1000.0
+	check(b.build(b.slots.size() - 1, "musket"), "a tower outside the walls")
+	b.apply_card("engineers")
+	eq(b.slots[b.slots.size() - 1].tower.level, 3, "two free levels")
+	b.apply_card("free_walls")
+	check(b.walls[1].complete() and b.walls[2].complete(), "every open ring walled")
+
+
+func test_phoenix_keep_rises_once() -> void:
+	var b := _battle()
+	b.apply_card("phoenix")
+	b.keep_hp = -1.0
+	b.step(0.01)
+	check(not b.over, "the Keep rose again")
+	near(b.keep_hp, b.keep_max_hp() * Battle.PHOENIX_SHARE, b.keep_max_hp() * 0.05, "at half health")
+	b.keep_hp = -1.0
+	b.step(0.01)
+	check(b.over, "only once")
 
 
 func test_powers_need_research_and_recharge() -> void:
@@ -411,7 +484,7 @@ func test_waves_stop_at_the_maximum() -> void:
 	b.wave_timer = 0.01
 	b.step(0.05)
 	eq(b.wave, Defs.MAX_WAVE, "the last wave repeats")
-	check(b.perk_offer.is_empty(), "no extra perk offers while it repeats")
+	check(b.card_offer.is_empty(), "no extra card offers while it repeats")
 
 
 func test_higher_tiers_are_the_same_curve_raised() -> void:
@@ -488,14 +561,14 @@ func test_research_finished_mid_run_applies_at_once() -> void:
 	eq(b.rings_unlocked, 2, "a ring researched mid-run opens")
 
 
-func test_perks_can_be_rerolled() -> void:
+func test_cards_can_be_rerolled() -> void:
 	var b := _battle()
-	check(not b.reroll_perks(), "nothing to reroll")
-	b.perk_offer = Perks.pick_three(b.rng)
-	b.perk_time = 3.0
-	check(b.reroll_perks(), "rerolled")
-	eq(b.perk_offer.size(), 3)
-	near(b.perk_time, Defs.PERK_SECONDS, 0.001, "the timer starts again")
+	check(not b.reroll_cards(), "nothing to reroll")
+	b.card_offer = Cards.pick_three(b, b.rng)
+	b.card_time = 3.0
+	check(b.reroll_cards(), "rerolled")
+	eq(b.card_offer.size(), 3)
+	near(b.card_time, Cards.OFFER_SECONDS, 0.001, "the timer starts again")
 
 
 
@@ -511,7 +584,7 @@ func test_keep_regeneration_is_a_capped_share_of_health() -> void:
 func test_towers_need_add_ons_for_the_keeps_effects() -> void:
 	var b := _battle()
 	b.cash = 1e9
-	b.levels["crit_chance"] = 80
+	b.boons["crit"] = 0.5
 	b.build(0, "musket")
 	var tower := b.slots[0].tower
 	var e := b.spawn("footman", 0.0)
@@ -638,7 +711,7 @@ func test_wall_regeneration_rebuilds_broken_sections() -> void:
 	_run(b, 1.0)
 	check(b.walls[1].broken[0], "the brute broke through")
 	e.hp = 0.0  # gone
-	b.levels["wall_regen"] = 29
+	b.levels["wall_regen"] = 30
 	_run(b, 2.0)
 	check(b.walls[1].segments[0] > 0.0, "a broken section regrows")
 	check(not b.walls[1].stands(0), "but it does not block until it is half rebuilt")
@@ -646,23 +719,28 @@ func test_wall_regeneration_rebuilds_broken_sections() -> void:
 	check(b.walls[1].stands(0), "half rebuilt: it stands again")
 
 
-func test_rubble_does_not_regrow_under_raiders() -> void:
+func test_rubble_regrows_under_raiders_but_does_not_close() -> void:
 	var b := _battle()
 	b.cash = 1e6
 	b.build_wall(1)
 	b.levels["damage"] = -200
-	b.levels["wall_regen"] = 29
+	b.levels["wall_regen"] = 30
+	b.levels["health"] = 400  # the Keep must outlast 45 s of raiders it cannot hurt
+	b.keep_hp = b.keep_max_hp()
 	b.walls[1].segments[0] = 0.0
 	b.walls[1].broken[0] = true
 	var e := b.spawn("brute", Battle.section_angle(1, 0))
 	e.dist = b.wall_radius(1)
 	e.speed = 0.0  # stands right on the rubble
 	e.hp = 1e12
-	_run(b, 2.0)
-	near(b.walls[1].segments[0], 0.0, 0.001, "nothing regrows while a raider stands on it")
-	e.hp = 0.0
-	_run(b, 2.0)
-	check(b.walls[1].segments[0] > 0.0, "it starts again once they are gone")
+	_run(b, 45.0)
+	check(not b.over, "still running")
+	check(b.walls[1].segments[0] > b.walls[1].max_hp * Defs.WALL_REBUILD_SHARE, "it regrows under the raider (slower)")
+	check(not b.walls[1].stands(0), "but never closes on top of him")
+	for other in b.enemies:  # him and any raiders the waves sent meanwhile
+		other.hp = 0.0
+	_run(b, 0.5)
+	check(b.walls[1].stands(0), "it stands once he is gone")
 
 
 func test_regrowing_rubble_does_not_stop_raiders() -> void:
@@ -670,7 +748,7 @@ func test_regrowing_rubble_does_not_stop_raiders() -> void:
 	b.cash = 1e6
 	b.build_wall(1)
 	b.levels["damage"] = -200
-	b.levels["wall_regen"] = 29
+	b.levels["wall_regen"] = 30
 	b.walls[1].segments[0] = 0.0
 	b.walls[1].broken[0] = true
 	var e := b.spawn("footman", Battle.section_angle(1, 0))
@@ -682,22 +760,81 @@ func test_regrowing_rubble_does_not_stop_raiders() -> void:
 
 
 
-func test_champions_are_the_bosses_of_waves_250_500_750() -> void:
+func test_a_new_champion_every_50_waves() -> void:
 	eq(BattleWaves.boss_for(10), "juggernaut")
-	eq(BattleWaves.boss_for(240), "juggernaut", "before any champion")
-	eq(BattleWaves.boss_for(250), "warlord")
-	eq(BattleWaves.boss_for(500), "golem")
-	eq(BattleWaves.boss_for(750), "dragon")
-	eq(BattleWaves.boss_for(260), "juggernaut", "ordinary boss waves keep the Juggernaut")
-	check(BattleWaves.boss_for(300) in ["warlord"], "the Warlord returns every 50 waves")
+	eq(BattleWaves.boss_for(40), "juggernaut", "before any champion")
+	for i in Defs.CHAMPIONS.size():
+		var kind: String = Defs.CHAMPIONS[i]
+		eq(int(Defs.ENEMY_ROSTER[kind]["wave"]), Defs.CHAMPION_FIRST + 50 * i, "%s arrives on its wave" % kind)
+		eq(BattleWaves.boss_for(Defs.CHAMPION_FIRST + 50 * i), kind)
+	eq(BattleWaves.boss_for(60), "juggernaut", "ordinary boss waves keep the Juggernaut")
 	var later := {}
-	for w in range(800, 1001, 50):
+	for w in range(450, 1001, 50):
 		later[BattleWaves.boss_for(w)] = true
-	eq(later.size(), 3, "after wave 750 all three champions take turns")
+	eq(later.size(), Defs.CHAMPIONS.size(), "after the last arrival they all take turns")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED
-	var kinds := BattleWaves.plan(250, rng).map(func(e: Array) -> String: return e[1])
-	check("warlord" in kinds and not ("juggernaut" in kinds), "wave 250 brings the Warlord instead")
+	var kinds := BattleWaves.plan(50, rng).map(func(e: Array) -> String: return e[1])
+	check("warlord" in kinds and not ("juggernaut" in kinds), "wave 50 brings the Warlord instead")
+
+
+func test_new_champions_borrow_art() -> void:
+	eq(Defs.art_of("chieftain"), "brute")
+	eq(Defs.art_of("footman"), "footman")
+	check(Defs.tint_of("khan") != Color.WHITE, "tinted")
+	eq(Defs.tint_of("warlord"), Color.WHITE)
+
+
+func test_a_run_saves_and_continues() -> void:
+	var b := _battle()
+	b.cash = 1e6
+	b.build(0, "cannon" if b.weapon_unlocked("cannon") else "musket")
+	b.upgrade_tower(0)
+	b.build_section(1, 2)
+	b.buy_upgrade("damage")
+	b.apply_card("titan")
+	b.apply_card("leech")
+	_run(b, 30.0)
+	var data: Dictionary = JSON.parse_string(JSON.stringify(b.to_dict()))  # through JSON, as on disk
+	var c := Battle.from_dict(data, {}, {})
+	eq(c.wave, b.wave)
+	near(c.cash, b.cash, 0.01)
+	eq(c.enemies.size(), b.enemies.size(), "the raiders on the field")
+	eq(c.slots[0].tower.level, b.slots[0].tower.level)
+	eq(c.walls[1].sections, b.walls[1].sections)
+	eq(c.level("damage"), 1)
+	check(c.surges.has("titan"), "surges continue")
+	near(c.lifesteal(), b.lifesteal(), 0.0001, "boons continue")
+	near(c.keep_hp, b.keep_hp, 0.01)
+	# both carry on the same way (same rng state)
+	_run(b, 10.0)
+	_run(c, 10.0)
+	eq(c.kills, b.kills, "the restored run plays out the same")
+
+
+func test_auto_walls_raise_wall_health() -> void:
+	var b := _battle()
+	b.cash = 1e6
+	b.build_wall(1)
+	var hp := b.walls[1].max_hp
+	b.set_auto("Walls", true)
+	_run(b, 3.0)
+	check(b.walls[1].max_hp > hp, "auto-buy reinforced the wall")
+
+
+func test_thunderstorm_strikes_every_enemy() -> void:
+	var b := _battle({"power_thunder": 1})
+	var foes: Array = []
+	for i in 6:
+		var e := b.spawn("footman", 0.5 * i)
+		e.hp = 1e9
+		e.max_hp = 1e9
+		foes.append(e)
+	b.record_events = true
+	check(b.cast("thunder"), "cast")
+	for e in foes:
+		check(e.hp < 1e9, "struck")
+	eq(b.drain_events().filter(func(ev: Dictionary) -> bool: return ev["type"] == "lightning").size(), 6, "a bolt each")
 
 
 func test_warlord_rallies_raiders_near_him() -> void:

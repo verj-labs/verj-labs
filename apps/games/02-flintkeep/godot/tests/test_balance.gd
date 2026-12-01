@@ -5,7 +5,7 @@ extends TestCase
 
 const EARLY := [{"cannon": 1, "musket": 2}, {"damage": 5, "health": 5, "regen": 3}]
 const MID := [{"cannon": 6, "volley": 4, "musket": 6, "ring_2": 1, "siege": 6},
-	{"damage": 20, "health": 20, "regen": 12, "rate": 10, "crit": 10, "towers": 15, "cash": 15, "masonry": 10}]
+	{"damage": 20, "health": 20, "regen": 12, "rate": 10, "crit_damage": 10, "towers": 15, "cash": 15, "masonry": 10}]
 
 
 func test_a_fresh_run_falls_within_a_few_minutes() -> void:

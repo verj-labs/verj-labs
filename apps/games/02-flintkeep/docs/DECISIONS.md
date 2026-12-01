@@ -1,7 +1,62 @@
 # Flintkeep: decisions log
 
 Product and design decisions, newest first, with the reasons. The code is the source of truth for
-numbers (`godot/core/upgrades.gd`, `defs.gd`, `workshop.gd`, `research.gd`, `perks.gd`, `powers.gd`).
+numbers (`godot/core/upgrades.gd`, `defs.gd`, `workshop.gd`, `research.gd`, `cards.gd`, `powers.gd`).
+
+## 0.7: cards, eight champions, research-only workshop, edge to edge
+
+From the 2026-12-01 playtest feedback; the full checklist is `PLAN_0.7.md`.
+
+### Cards replace perks and heroes
+
+- **Perks were dull** (+10% this, ×1.3 that) and could be pointless (multishot offered at its
+  cap). **Cards** come every 25 waves with a rarity (Flint 60, Steel 28, Gilded 10, Starforged
+  2.5 weight; rarer later and on champion waves) and three kinds: surges (huge, for a few
+  *waves*, so game speed doesn't shorten them), boons (the rest of the run) and fortress cards
+  (Outposts, an extra ring for the run, free tower levels, free walls).
+- **Cards are the only way past a cap.** Upgrades keep their caps (multishot, bounce and
+  pushback 80%); cards go to 95%. Crit chance is no longer an upgrade at all: every shot has 5%
+  and only cards add more (critical *damage* is still an upgrade, and the workshop's crit item
+  became Critical damage, levels kept).
+- `Cards.can_offer` drops cards that would do nothing; unique cards come once.
+- **Heroes removed**: the playtester wanted enemy variety, not allies. Old saves drop the hero.
+
+### Champions from wave 50
+
+- Eight champions, one every 50 waves from 50 to 400 (Warlord, Ogre Chieftain, Siege Golem,
+  Wyvern Matriarch, Blood Oracle, Storm Khan, Demolisher, Dragon), then they take turns on every
+  50th wave. Before, the first came at 250, which most players never saw.
+- New ones reuse an enemy's art with a tint (`"art"`, `"tint"` in `Defs.ENEMIES`); all are drawn
+  2.2x bigger (capped so the Dragon fits). First survival of each pays 25 gems.
+
+### Economy
+
+- **No instant workshop buys** and no finishing with coins: coins alone made gems pointless.
+  Everything is researched; gems finish early. Labs: 1 to start, up to 10 (100 to 3,000 gems).
+  New research: Lab speed (-3%/level, to -60%), Lab discount (-2.5%/level, to -50%), Mortar lore
+  (runs start with Wall regeneration 2 levels up per level).
+- **Game speed** in 0.5x steps to 10x (18 levels). Times grow ×3.73 a level: 1.5x takes 10
+  minutes, 4x about five days, later levels a week each (capped). It is the long gem sink.
+- **Coins were inflated** (a mid run made ~125K; with tiers and coin upgrades, millions):
+  per-kill coins about 20% lower and growing +0.8% a wave (was 2%), tier coin bonus +50% a tier
+  (was 75%), Coin bounty and Coins per wave now add and are capped (they compounded with no cap),
+  Coin bonus research capped at +250%. A mid run now makes ~20-40K. Cash and enemy health are
+  unchanged: flattening their exponential curves changes difficulty and needs its own pass.
+- **Multishot targets** is its own upgrade (+1 to +11, steep prices; cards up to +14). Before,
+  targets rose silently with multishot levels (max 4).
+
+### Walls
+
+- Wall regeneration: 0.1% steps to 10%/s (99 levels); prices climb ×exp(6·(level/99)³) at the top.
+  Cards add up to 5% more (15% hard cap).
+- Broken sections regrow while raiders stand in the gap (half speed) but only stand again once
+  it is clear: walls never close on raiders, and walls with regeneration stay breakable.
+- Auto-buy Walls also buys +HP (the cheapest of +HP and add-ons, after missing sections).
+
+### Runs can be continued
+
+- The run is saved (`Battle.to_dict`) every wave and when the app goes to the background; the
+  menu offers Continue. Coins are banked before every save, so a continued run never pays twice.
 
 ## 0.6: champions, heroes, later tiers, a balancing guide
 

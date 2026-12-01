@@ -30,7 +30,7 @@ its silhouette alone.
 - **Walls:** each ring's wall is one continuous white-stone ring with outlined battlements.
   Hurt sections turn brown, and broken ones fall to rubble.
 - **Slots:** stone foundations marked with a cross. They glow when you can afford a tower, and
-  the tutorial bounces an arrow over the first one.
+  their outline pulses gold when you can build.
 - **Gradients** fade from the source outward: the courtyard, a selected tower's range, and shot
   tracers (bright at the muzzle).
 - **UI:** wood panels holding cream cards; glossy rounded buttons with a dark outline, a darker
@@ -54,8 +54,7 @@ and a banner, level 10 adds a golden crown and a gem.
 
 ## Retention features
 
-- **First-run tutorial:** five short tips: build a tower (with a pointer), what waves are,
-  build a wall, upgrade, and spend coins in Research. Shown once.
+- **Continue:** a run is saved every wave and when the app closes; the menu offers to continue it.
 - **Daily missions:** three goals a day picked from a pool (defeat enemies, shoot down flyers,
   reach a wave, build or upgrade towers, build walls, defeat a Juggernaut), sized to the
   player's best wave, each paying coins. The day is chosen by date, so the list is stable across
@@ -72,7 +71,7 @@ and a banner, level 10 adds a golden crown and a gem.
    when the Keep falls, or when you retreat. Your score is the wave reached, with a best
    score per tier.
 2. **Research (between runs).** Spend coins on permanent upgrades. Each takes real time in
-   one of two labs and keeps running while the game is closed.
+   a lab (one to start, up to ten bought with gems) and keeps running while the game is closed.
 3. **Repeat.** Research makes the next run start stronger and go further, which pays more
    coins. Reaching wave 100 unlocks the next tier: tougher enemies, more coins.
 
@@ -149,18 +148,27 @@ banner; the source of truth is `Defs.ENEMY_ROSTER`.
 | Sapper | wave 45 | carries a bomb: blows up against the first wall (or the Keep) and pays nothing |
 | Wyvern | tier 2, wave 5 | fast flyer; warded: blocks 50% of magic |
 | Shaman | tier 3, wave 5 | heals raiders within reach by 4% of their health a second |
-| Goblin Warlord | wave 250 (champion) | war banner: raiders near him 30% faster and tougher |
-| Siege Golem | wave 500 (champion) | six times the damage against walls |
-| Dragon | wave 750 (champion) | flies and breathes fire at the Keep from beyond its reach |
+| Goblin Warlord | wave 50 (champion) | war banner: raiders near him 30% faster and tougher |
+| Ogre Chieftain | wave 100 (champion) | heavily armoured; three times the damage against walls |
+| Siege Golem | wave 150 (champion) | six times the damage against walls |
+| Wyvern Matriarch | wave 200 (champion) | flies over every wall; warded against magic |
+| Blood Oracle | wave 250 (champion) | heals every raider around her, fast |
+| Storm Khan | wave 300 (champion) | as fast as a sprinter, much harder to stop |
+| Demolisher | wave 350 (champion) | eight times the damage against walls |
+| Dragon | wave 400 (champion) | flies and breathes fire at the Keep from beyond its reach |
 
-Champions are the boss of their wave, then return as the boss of every 50th wave.
+Champions are the boss of their wave, then take turns as the boss of every 50th wave. They are
+drawn 2.2x bigger than other raiders, with a crown; new ones reuse another enemy's art, tinted.
+Surviving a champion's wave for the first time pays 25 gems. (Heroes were removed in 0.7.)
 
-## Heroes
+## Cards
 
-Beating a champion's wave for the first time (any tier) unlocks a hero; one hero stands by the
-Keep each run (picked on the menu). Each has a small passive and an ability with a cooldown:
-Captain (towers +10% damage; Rally), Engineer (walls mend faster; Rebuild), Archmage (Keep shots
-arc; Meteor).
+Every 25 waves the player picks one of three cards (picked at random after 20 s). Rarity:
+Flint (common), Steel, Gilded, Starforged (rare); later waves and champion waves roll rarer.
+Surges last a few waves (×10 damage for 5 waves ...), boons the rest of the run (lifesteal,
+wall mending, crit chance, multishot past its cap ...), and fortress cards change the castle
+(Outposts outside the walls, the next ring opened, two free levels for every tower). Cards that
+would do nothing are never offered; cards are the only way past an upgrade's cap.
 
 Enemy strength follows one smooth curve (`Upgrades.enemy_scale`). Each tier is the same curve
 raised: enemy health ×2.2 per tier (damage by its square root) and coins +75%.
@@ -173,10 +181,11 @@ beats stacking one.
 
 ## Workshop and research (coins)
 
-- **Workshop** (instant, expensive, compounding): Keep damage, health, regeneration, fire rate,
-  critical chance, tower damage, cash bonus, starting cash, masonry.
-- **Labs** (timed): game speed (2x-5x), Siege lore (slower enemy growth), coin bonus,
-  Quartermaster, the five weapons, four powers, rings 2-4.
+- **Workshop** (researched in a lab, expensive, compounding): Keep damage, health, regeneration,
+  fire rate, critical damage, tower damage, cash bonus, starting cash, masonry. No instant buys.
+- **Labs** (timed): game speed (1.5x-10x in 0.5 steps; late steps take days), Siege lore (slower
+  enemy growth), coin bonus, Quartermaster, Lab speed, Lab discount, Mortar lore (walls start
+  mending faster), the five weapons, four powers, rings 2-4. Gems finish research early.
 
 ## Balance targets (checked by `tests/test_balance.gd`; how to measure: `BALANCE.md`)
 

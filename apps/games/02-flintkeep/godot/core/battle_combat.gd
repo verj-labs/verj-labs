@@ -91,7 +91,7 @@ static func _heal(b: Battle, dt: float) -> void:
 
 ## Spiked walls and Keep hand back a share of the damage an attacker deals.
 static func _thorns(b: Battle, e: Enemy, damage: float, dt: float) -> void:
-	var thorns := b.stat("thorns")
+	var thorns := b.thorns()
 	if thorns <= 0.0 or not e.alive():
 		return
 	b._deal(e, damage * thorns, Defs.DamageType.PHYSICAL, 1.0, "Thorns")
@@ -100,9 +100,9 @@ static func _thorns(b: Battle, e: Enemy, damage: float, dt: float) -> void:
 
 
 static func _attack(b: Battle, e: Enemy, ring: int, segment: int, dt: float) -> void:
-	var damage := e.dps * dt
+	var damage := e.dps * dt * b.guard()
 	if e.burst > 0.0:  # a sapper: one big blast, then he is gone (and pays nothing)
-		damage = e.burst
+		damage = e.burst * b.guard()
 		e.hp = 0.0
 		e.cash = 0.0
 		e.coins = 0.0
@@ -155,11 +155,6 @@ static func _fire_keep(b: Battle, dt: float) -> void:
 	for t in targets:
 		_shoot(b, t, b.keep_damage(), Defs.DamageType.PHYSICAL, 0.0, "Keep", KEEP_EFFECTS)
 		b._event({"type": "shot", "weapon": "keep", "from": SHOT_ORIGIN_KEEP, "to": t.pos()})
-	if b.hero == "archmage":  # the Archmage's passive: the bolt arcs on to a second raider
-		var other := _nearest(b, target.pos(), Heroes.ARC_REACH, {target.id: true})
-		if other != null:
-			b._deal(other, b.keep_damage() * Heroes.ARC_SHARE, Defs.DamageType.MAGIC, 0.0, "Keep")
-			b._event({"type": "chain", "from": target.pos(), "to": other.pos()})
 
 
 static func _fire_tower(b: Battle, s: Entities.Slot, dt: float) -> void:
@@ -203,7 +198,7 @@ static func _shoot(b: Battle, target: Enemy, damage: float, type: int, pierce: f
 	for bounce in bounces + 1:
 		var amount := damage
 		if crit and b.rng.randf() < b.crit_chance():
-			amount *= b.stat("crit_factor")
+			amount *= b.crit_factor()
 			b._event({"type": "crit", "pos": current.pos(), "amount": amount})
 		b._deal(current, amount, type, pierce, source)
 		if pushes and current.push_cd <= 0.0 and not current.air and b.rng.randf() < b.push_chance():
@@ -211,6 +206,7 @@ static func _shoot(b: Battle, target: Enemy, damage: float, type: int, pierce: f
 			var push := b.stat("push_dist") * (PUSH_BOSS_SHARE if current.boss else 1.0)
 			current.dist += push
 			current.attacking = -1
+			b._event({"type": "push", "id": current.id, "dist": push})
 		hit_ids[current.id] = true
 		if bounce == bounces or b.rng.randf() >= b.bounce_chance():
 			return

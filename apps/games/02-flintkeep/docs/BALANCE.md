@@ -1,7 +1,7 @@
 # Flintkeep: balancing guide
 
 How to check the game's balance, what "balanced" means here, and the rules that keep it that
-way. Read this before adding an upgrade, an enemy, a hero, a perk or a research item, or before
+way. Read this before adding an upgrade, an enemy, a card or a research item, or before
 changing any number in `godot/core/`.
 
 The decisions log (`DECISIONS.md`) says *why* the current numbers are what they are; this guide
@@ -25,15 +25,20 @@ far you get**:
 
 | Profile (`tools/balance.gd`) | What it is | Waves reached now |
 |---|---|---|
-| `fresh` | nothing researched | 28–32 |
-| `early` | a few workshop levels, cannon unlocked | 32–42 |
-| `mid` | ~20 workshop levels, ring 2, some labs | ~450 |
+| `fresh` | nothing researched | 28–42 |
+| `early` | a few workshop levels, cannon unlocked | 32–51 |
+| `mid` | ~20 workshop levels, ring 2, some labs | 351–401 (0.6: ~450) |
 | `late` | most research | 1,000 (the cap) |
 
 Workshop ladder (`tools/ladder.gd`, light research): 0 → ~30, 3 → ~42, 5 → ~250, 10 → ~300,
 20 → ~350, 30 → ~430. Past wave 250, runs end just after a returning champion (every 50th wave),
 so the ladder climbs in 50-wave steps: each champion is a gate. **Known issue:** the jump between
 3 and 5 levels (about 40 → 250) is the one cliff left.
+
+**0.7 note:** cards widen the spread (a lucky surge at wave 25 carries a weak run to the wave-50
+champion), and mid runs end ~50–100 waves earlier: crit chance is no longer bought, and
+champions now arrive every 50 waves from wave 50. A mid run makes ~30–43K coins (0.6: ~125K).
+Both are first numbers, not tuned targets yet.
 
 If your change moves these numbers, either it was meant to (write down why in `DECISIONS.md`)
 or it needs tuning.
@@ -44,7 +49,7 @@ Run everything from `godot/` (the project folder). Set `GODOT_BIN` if `godot` is
 
 ```bash
 # The balance report: waves reached per profile, 4 seeds each
-godot --headless --path . -s ../tools/balance.gd -- [fresh early mid late] [seeds=4] [tier=1] [hero=captain] [cap=1000] [seconds=60]
+godot --headless --path . -s ../tools/balance.gd -- [fresh early mid late] [seeds=4] [tier=1] [cap=1000] [seconds=60]
 
 # The workshop ladder: waves per workshop level (looks for cliffs)
 godot --headless --path . -s ../tools/ladder.gd -- [levels=0,3,5,10,20,30] [seeds=3]
@@ -74,7 +79,7 @@ How to read them:
   simulation is deterministic per seed, so compare like with like.
 
 The **AutoPlayer** (`core/auto_player.gd`) is a greedy bot: it builds, buys the cheapest
-weighted upgrade, casts powers and the hero ability. It plays worse than a good player and
+weighted upgrade, casts powers and takes the rarest card on offer. It plays worse than a good player and
 better than a careless one, which makes it a fair yardstick. **If you add something a player
 can buy, teach the AutoPlayer to buy it too**, or the balance runs will not see it.
 
@@ -124,10 +129,10 @@ These came from real bugs (see `DECISIONS.md`). Break one and runs stop ending.
 - [ ] Art (`tools/make_art.py`), `Art.WIDTH` / `Art.FOOT`, bestiary text.
 - [ ] `balance.gd` with the profiles that reach its arrival wave.
 
-**A new hero, perk or power**
-- [ ] Passive bonuses are multipliers of at most ~10–15%; abilities have cooldowns.
-- [ ] The AutoPlayer uses it (`cast_hero`, `cast`, perk choice).
-- [ ] `balance.gd -- mid hero=NAME` against no hero: it should help, not double the run.
+**A new card or power**
+- [ ] Common boons are multipliers of at most ~30%; huge effects are surges (a few waves) or rare.
+- [ ] `Cards.can_offer` refuses it when it would do nothing (a cap reached, nothing to improve).
+- [ ] The AutoPlayer uses it (`cast`, `AutoPlayer.pick_card`).
 
 **Any change**
 - [ ] `../test.sh` passes (it includes balance tests).

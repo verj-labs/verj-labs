@@ -74,3 +74,8 @@ static func _suffix(tier: int) -> String:
 	var first := char(97 + (n / 26) % 26)
 	var second := char(97 + n % 26)
 	return first + second
+
+
+## A game speed: "1", "1.5", "10".
+static func speed(value: float) -> String:
+	return str(int(value)) if is_equal_approx(value, roundf(value)) else "%.1f" % value

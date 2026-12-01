@@ -33,7 +33,8 @@ static func _card(kind: String, met: bool) -> Control:
 	var card := Kit.panel_container(Kit.card())
 	var row := Kit.hbox(12)
 	card.add_child(row)
-	var art := Kit.icon(kind, 76)
+	var art := Kit.icon(Defs.art_of(kind), 76)
+	art.modulate = Defs.tint_of(kind)
 	if not met:
 		art.modulate = Color(0.05, 0.05, 0.1, 0.75)  # a silhouette until you meet it
 	row.add_child(art)

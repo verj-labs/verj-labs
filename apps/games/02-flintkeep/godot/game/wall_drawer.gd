@@ -22,6 +22,9 @@ const INK := Color("#3a2218")
 
 
 const HURT_STEPS := 12.0  ## how finely the hurt colour follows a section's health
+const STAGES := 12  ## height steps while a new section rises (12 = full height)
+const RISE_SECONDS := 0.6
+const FRESH := Color("#efe6c8")  ## new stone on a regrowing section
 
 
 ## Which sections stand, ring by ring: the pieces are rebuilt when this changes.
@@ -57,14 +60,45 @@ static func build(b: Battle, parent: Node) -> Array:
 	return out
 
 
-## Redraws the pieces whose section changed health band (or when the ring gets Thorns).
-static func refresh(b: Battle, pieces: Array) -> void:
+## Redraws the pieces whose section changed health band, height stage or thorns.
+## `rise` maps ring * 100 + segment -> the time (`now`, seconds) a section was built: it rises
+## out of the ground in three steps (short, medium, full) over RISE_SECONDS. A broken section
+## regrowing towards Defs.WALL_REBUILD_SHARE shows as rubble, then a short wall, then a medium
+## one, so mending reads as building rather than a sudden pop.
+static func refresh(b: Battle, pieces: Array, rise: Dictionary = {}, now: float = 0.0) -> void:
 	var thorns := b.stat("thorns") > 0.0
 	for item in pieces:
-		var wall: Entities.Wall = b.walls[item[0]]
+		var ring: int = item[0]
+		var seg: int = item[1]
+		var wall: Entities.Wall = b.walls[ring]
 		var spiked := 1 if thorns and wall.addons.has("thorns") else 0
-		var share := wall.segments[item[1]] / wall.max_hp if wall.max_hp > 0.0 and not wall.broken[item[1]] else 0.0
-		(item[2] as Stand).refresh(_band(share) * 2 + spiked)
+		var health := wall.segments[seg] / wall.max_hp if wall.max_hp > 0.0 else 0.0
+		var stage := STAGES  # full height
+		var share := health
+		if wall.broken[seg]:
+			# regrowing rubble: stage 0 (rubble), 1 (short), 2 (medium) by how far it has mended
+			var grown := clampf(health / maxf(Defs.WALL_REBUILD_SHARE, 0.01), 0.0, 0.999)
+			stage = int(grown * 3.0)
+			share = maxf(health, 0.05)
+		var key := ring * 100 + seg
+		if rise.has(key):
+			var k: float = (now - float(rise[key])) / RISE_SECONDS
+			if k >= 1.0:
+				rise.erase(key)
+			else:
+				stage = mini(stage, _rise_stage(k))
+		(item[2] as Stand).refresh([_band(share), spiked, stage])
+
+
+## Height steps while a section rises: quick growth into each third, then a short hold, so the
+## wall visibly goes short -> medium -> full. Returns 0..STAGES (STAGES = full).
+static func _rise_stage(k: float) -> int:
+	var third := mini(int(k * 3.0), 2)
+	var local := k * 3.0 - third
+	var grown := clampf(local / 0.45, 0.0, 1.0)
+	var lo := third * STAGES / 3
+	var hi := (third + 1) * STAGES / 3
+	return lo + int(round((hi - lo) * grown))
 
 
 static func _band(share: float) -> int:
@@ -74,9 +108,20 @@ static func _band(share: float) -> int:
 
 
 static func _paint(ci: CanvasItem, stand: Stand, b: Battle, ring: int, seg: int, r: float, a0: float, a1: float, seed_value: int, first: bool, last: bool) -> void:
-	var band := int(floor(float(stand.key) / 2.0))
+	var key: Array = stand.key
+	var band: int = key[0]
 	var share := -1.0 if band < 0 else band / HURT_STEPS
-	_piece(ci, r, a0, a1, share, seed_value, first, last, int(stand.key) % 2 == 1)
+	var stage: int = key[2]
+	if b.walls[ring].broken[seg]:
+		# regrowing: rubble always, and once it has grown a bit, a low new wall on top
+		var g := Geo.new()
+		_rubble(g, r, a0, a1, seed_value)
+		g.submit(ci)
+		if stage <= 0:
+			return
+		_piece(ci, r, a0, a1, maxf(share, 0.35), seed_value, first, last, false, [0.0, 0.35, 0.65][mini(stage, 2)], true)
+		return
+	_piece(ci, r, a0, a1, share, seed_value, first, last, int(key[1]) == 1, float(stage) / STAGES)
 
 
 static func _arc(r: float, a0: float, a1: float, lift: float, steps: int = 3) -> PackedVector2Array:
@@ -86,19 +131,22 @@ static func _arc(r: float, a0: float, a1: float, lift: float, steps: int = 3) ->
 	return out
 
 
-static func _piece(ci: CanvasItem, r: float, a0: float, a1: float, share: float, seed_value: int, first: bool, last: bool, spiked: bool = false) -> void:
+static func _piece(ci: CanvasItem, r: float, a0: float, a1: float, share: float, seed_value: int, first: bool, last: bool, spiked: bool = false, height_frac: float = 1.0, regrowing: bool = false) -> void:
 	var g := Geo.new()
-	if share <= 0.0:
+	if share <= 0.0 or height_frac <= 0.0:
 		_rubble(g, r, a0, a1, seed_value)
 		g.submit(ci)
 		return
 	var hurt := clampf(1.0 - share, 0.0, 1.0) * 0.8
-	var height := HEIGHT * (1.0 if share > 0.3 else 0.65)
+	var height := HEIGHT * (1.0 if share > 0.3 else 0.65) * height_frac
 	var mid := (a0 + a1) / 2.0
 	var near_side := sin(mid) > 0.0  # the half of the ring facing the camera shows its outer face
 	var face_r := r + THICKNESS / 2.0 if near_side else r - THICKNESS / 2.0
 	var lit := clampf(0.5 + 0.5 * cos(mid - PI * 0.75), 0.0, 1.0)  # light from the top left
 	var face_color := FACE_DARK.lerp(FACE_LIT, lit).lerp(HURT, hurt)
+	if regrowing:  # fresh pale stone, so a mending gap reads as being rebuilt
+		face_color = FACE_DARK.lerp(FACE_LIT, lit).lerp(FRESH, 0.5)
+		hurt = 0.0
 	var base := _arc(face_r, a0, a1, 0.0)
 	var top := _arc(face_r, a0, a1, height)
 	# the face as quads (one outline polygon would fold over itself where the ring runs up the screen)
@@ -118,7 +166,8 @@ static func _piece(ci: CanvasItem, r: float, a0: float, a1: float, share: float,
 		g.line(base[0], top[0], 0.45, INK)
 	if last:
 		g.line(base[base.size() - 1], top[top.size() - 1], 0.45, INK)
-	_merlons(g, r + THICKNESS / 2.0 - 0.6, a0, a1, height, face_color)
+	if height_frac >= 0.99:  # battlements only once the wall has reached full height
+		_merlons(g, r + THICKNESS / 2.0 - 0.6, a0, a1, height, face_color)
 	if spiked:
 		_spikes(g, r + THICKNESS / 2.0, a0, a1, near_side)
 	if hurt > 0.3:

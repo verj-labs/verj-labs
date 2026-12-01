@@ -8,9 +8,8 @@ var gems: int = 0  ## rare: missions, milestones, boss drops; buys lab slots and
 var milestones: Dictionary = {}  ## "tier:wave" -> true once its gems were paid
 var seen_enemies: Dictionary = {}  ## enemy kind -> true once it raided one of your runs (bestiary)
 var day_mode := "cycle"  ## time of day on the battlefield: see DayNight.MODES
-var hero := ""  ## the hero picked for runs ("" = none), see Heroes
 var research: Dictionary = {}  ## id -> level
-var workshop: Dictionary = {}  ## id -> level (instant coin upgrades)
+var workshop: Dictionary = {}  ## id -> level (researched in the labs)
 ## One Dictionary per lab slot: {"id": "" when free, "ends": unix seconds, "total": seconds}.
 ## A workshop item being researched has the id "w:<workshop id>".
 var labs: Array = []
@@ -22,6 +21,9 @@ var tutorial_done := false
 var last_seen := 0.0  ## unix seconds the game was last open, for offline earnings
 var mission_day := ""
 var missions: Array = []  ## today's missions, see Missions
+## The run in progress (Battle.to_dict(), plus "tier"), so closing the app never ends a run:
+## the menu offers to continue it. Empty when there is none.
+var saved_run: Dictionary = {}
 
 
 func _init() -> void:
@@ -38,21 +40,6 @@ func level(id: String) -> int:
 
 func best(tier: int) -> int:
 	return int(best_wave.get(str(tier), 0))
-
-
-## A hero unlocks when you get past its champion's wave for the first time, in any tier.
-func hero_unlocked(id: String) -> bool:
-	if not Heroes.LIST.has(id):
-		return false
-	for tier in range(1, Defs.MAX_TIER + 1):
-		if best(tier) > Heroes.unlock_wave(id):
-			return true
-	return false
-
-
-## The hero to bring into a run: the one picked, if it is unlocked.
-func run_hero() -> String:
-	return hero if hero_unlocked(hero) else ""
 
 
 ## True once `kind` has raided one of your runs (or your best waves prove you met it).
@@ -78,20 +65,23 @@ func workshop_cost(id: String) -> float:
 	return Workshop.cost(id, workshop_level(id))
 
 
-func buy_workshop(id: String) -> bool:
-	if Workshop.maxed(id, workshop_level(id)) or coins < workshop_cost(id) or lab_of(WORKSHOP_PREFIX + id) != -1:
-		return false
-	coins -= workshop_cost(id)
-	workshop[id] = workshop_level(id) + 1
-	return true
-
-
+## Coins to research the next level of lab item `id` (after Lab discount).
 func next_cost(id: String) -> float:
-	return Research.cost(id, level(id))
+	return roundf(Research.cost(id, level(id)) * Research.cost_mult(research))
 
 
+## Seconds to research the next level of `id` (after Lab speed).
 func next_seconds(id: String) -> float:
-	return Research.seconds(id, level(id))
+	return roundf(Research.seconds(id, level(id)) * Research.time_mult(research))
+
+
+## Coins and seconds to research the next workshop level of `id`.
+func workshop_research_cost(id: String) -> float:
+	return roundf(Workshop.research_cost(id, workshop_level(id)) * Research.cost_mult(research))
+
+
+func workshop_seconds(id: String) -> float:
+	return roundf(Workshop.seconds(id, workshop_level(id)) * Research.time_mult(research))
 
 
 func lab_of(id: String) -> int:
@@ -121,7 +111,7 @@ func workshop_blocker(id: String) -> String:
 		return "IN LAB"
 	if free_lab() == -1:
 		return "LABS BUSY"
-	if coins < Workshop.research_cost(id, workshop_level(id)):
+	if coins < workshop_research_cost(id):
 		return "NEED COINS"
 	return ""
 
@@ -129,40 +119,17 @@ func workshop_blocker(id: String) -> String:
 func start_workshop_research(id: String, now: float) -> bool:
 	if workshop_blocker(id) != "":
 		return false
-	var lvl := workshop_level(id)
-	coins -= Workshop.research_cost(id, lvl)
-	var secs := Workshop.seconds(id, lvl)
+	coins -= workshop_research_cost(id)
+	var secs := workshop_seconds(id)
 	labs[free_lab()] = {"id": WORKSHOP_PREFIX + id, "ends": now + secs, "total": secs}
 	return true
 
 
 # --- Finishing early and lab slots ----------------------------------------------------------
 
-## Coins to finish a workshop research now: the rest of the difference to the buy price,
-## shrinking as the timer runs down. -1 for lab research (that finishes with gems only).
-func finish_coin_cost(lab: int, now: float) -> float:
-	var id: String = labs[lab]["id"]
-	if not id.begins_with(WORKSHOP_PREFIX):
-		return -1.0
-	var wid := id.trim_prefix(WORKSHOP_PREFIX)
-	var lvl := workshop_level(wid)
-	var gap := Workshop.cost(wid, lvl) - Workshop.research_cost(wid, lvl)
-	var share := seconds_left(lab, now) / maxf(float(labs[lab].get("total", 1.0)), 1.0)
-	return ceilf(gap * clampf(share, 0.0, 1.0))
-
-
 ## Gems to finish any research now: one gem per 10 minutes left (at least one).
 func finish_gem_cost(lab: int, now: float) -> int:
 	return maxi(int(ceil(seconds_left(lab, now) / Research.GEM_SECONDS)), 1)
-
-
-func finish_with_coins(lab: int, now: float) -> bool:
-	var price := finish_coin_cost(lab, now)
-	if price < 0.0 or coins < price or labs[lab]["id"] == "":
-		return false
-	coins -= price
-	_complete(lab)
-	return true
 
 
 func finish_with_gems(lab: int, now: float) -> bool:
@@ -200,9 +167,15 @@ func _complete(lab: int) -> void:
 
 # --- Gems from milestones -------------------------------------------------------------------
 
-## Pays the gems for any milestone wave reached for the first time. Returns the gems paid.
+## Pays the gems for any milestone wave reached for the first time, and for surviving each
+## champion's wave for the first time (in any tier). Returns the gems paid.
 func reach_wave(tier: int, wave: int) -> int:
 	var paid := 0
+	for kind in Defs.CHAMPIONS:
+		var key: String = "c:" + kind
+		if wave > int(Defs.ENEMY_ROSTER[kind]["wave"]) and not milestones.has(key):
+			milestones[key] = true
+			paid += Defs.CHAMPION_GEMS
 	for i in Research.MILESTONE_WAVES.size():
 		var key := "%d:%d" % [tier, Research.MILESTONE_WAVES[i]]
 		if wave >= Research.MILESTONE_WAVES[i] and not milestones.has(key):
@@ -318,9 +291,10 @@ func claim(index: int) -> bool:
 
 func to_dict() -> Dictionary:
 	return {
-		"version": 3, "coins": coins, "gems": gems, "milestones": milestones, "seen_enemies": seen_enemies, "day_mode": day_mode, "hero": hero, "research": research, "workshop": workshop, "labs": labs, "best_wave": best_wave,
+		"version": 4, "coins": coins, "gems": gems, "milestones": milestones, "seen_enemies": seen_enemies, "day_mode": day_mode, "research": research, "workshop": workshop, "labs": labs, "best_wave": best_wave,
 		"unlocked_tier": unlocked_tier, "runs": runs, "total_kills": total_kills,
 		"tutorial_done": tutorial_done, "last_seen": last_seen, "mission_day": mission_day, "missions": missions,
+		"saved_run": saved_run,
 	}
 
 
@@ -333,8 +307,9 @@ static func from_dict(data: Dictionary) -> ProfileData:
 		elif Research.MOVED_TO_WORKSHOP.has(id):  # 0.1 saves: stat research became workshop levels
 			p.workshop[Research.MOVED_TO_WORKSHOP[id]] = int(data["research"][id])
 	for id in data.get("workshop", {}):
-		if Workshop.ITEMS.has(id):
-			p.workshop[id] = int(data["workshop"][id])
+		var wid: String = Workshop.RENAMED.get(id, id)
+		if Workshop.ITEMS.has(wid):
+			p.workshop[wid] = int(data["workshop"][id])
 	p.gems = int(data.get("gems", 0))
 	for key in data.get("milestones", {}):
 		p.milestones[str(key)] = true
@@ -342,16 +317,17 @@ static func from_dict(data: Dictionary) -> ProfileData:
 		if Defs.ENEMY_ROSTER.has(kind):
 			p.seen_enemies[kind] = true
 	p.day_mode = str(data.get("day_mode", "cycle"))
-	p.hero = str(data.get("hero", ""))
 	var saved_labs: Array = data.get("labs", [])
 	# saves from before lab slots (version < 3) had two labs: players keep both
 	var slots := saved_labs.size() if int(data.get("version", 1)) >= 3 else maxi(saved_labs.size(), 2)
 	p.labs.clear()
-	for i in clampi(slots, 1, Research.LAB_SLOT_GEMS.size() + 1):
+	for i in clampi(slots, 1, Research.MAX_LABS):
 		p.labs.append(_empty_lab())
 	for i in mini(saved_labs.size(), p.labs.size()):
 		var lab: Dictionary = saved_labs[i]
 		var id: String = lab.get("id", "")
+		if id.begins_with(WORKSHOP_PREFIX) and Workshop.RENAMED.has(id.trim_prefix(WORKSHOP_PREFIX)):
+			id = WORKSHOP_PREFIX + Workshop.RENAMED[id.trim_prefix(WORKSHOP_PREFIX)]
 		var known := Research.ITEMS.has(id) or (id.begins_with(WORKSHOP_PREFIX) and Workshop.ITEMS.has(id.trim_prefix(WORKSHOP_PREFIX)))
 		if id == "" or known:
 			p.labs[i] = {"id": id, "ends": float(lab.get("ends", 0.0)), "total": float(lab.get("total", 0.0))}
@@ -363,6 +339,8 @@ static func from_dict(data: Dictionary) -> ProfileData:
 	p.tutorial_done = bool(data.get("tutorial_done", false))
 	p.mission_day = str(data.get("mission_day", ""))
 	p.last_seen = float(data.get("last_seen", 0.0))
+	var run: Variant = data.get("saved_run", {})
+	p.saved_run = run if run is Dictionary else {}
 	for m in data.get("missions", []):
 		if m is Dictionary and Missions.POOL.has(m.get("kind", "")):
 			p.missions.append({"kind": m["kind"], "target": int(m.get("target", 1)), "progress": int(m.get("progress", 0)),

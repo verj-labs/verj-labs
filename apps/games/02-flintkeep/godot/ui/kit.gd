@@ -134,7 +134,8 @@ static func style_button(b: Button, kind: Btn, size: int = 24) -> void:
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", _button_box(fill.lightened(0.08), lip, LIP))
 	var pressed := _button_box(fill.darkened(0.08), lip, 2)
-	pressed.content_margin_top += LIP - 2
+	pressed.content_margin_top += LIP - 2  # the face sinks onto its lip
+	pressed.content_margin_bottom -= LIP - 2
 	b.add_theme_stylebox_override("pressed", pressed)
 	b.add_theme_stylebox_override("disabled", _button_box(Color("#b9ab98"), Color("#857560"), LIP))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
@@ -150,21 +151,33 @@ static func style_button(b: Button, kind: Btn, size: int = 24) -> void:
 ## Narrow side padding, for rows of many small buttons (the battle panel's six tabs).
 static func tighten(b: Button, side: float = 4.0) -> void:
 	for state in ["normal", "hover", "pressed", "disabled"]:
-		var box := b.get_theme_stylebox(state) as StyleBoxFlat
+		var box := b.get_theme_stylebox(state)
 		if box != null:
 			box.content_margin_left = side
 			box.content_margin_right = side
 
 
-static func _button_box(fill: Color, lip: Color, lip_px: int) -> StyleBoxFlat:
-	## Ink outline around the face; a darker extrusion (the "lip") below it, drawn as a hard
-	## shadow, so the button looks thick and pressable.
-	var b := box(fill, Pal.INK, RADIUS, OUTLINE)
-	b.content_margin_bottom = 10
-	if lip_px > 0:
-		b.shadow_color = lip
-		b.shadow_size = 1
-		b.shadow_offset = Vector2(0, lip_px)
+static func _button_box(fill: Color, lip: Color, lip_px: int) -> StyleBox:
+	## Ink outline around the face; a darker extrusion (the "lip") under it, both drawn inside
+	## the button's rect (LipBox), so no colour ever spills past the outline.
+	var b := LipBox.make(fill, lip, lip_px, RADIUS, OUTLINE, Pal.INK)
+	b.content_margin_left = 14
+	b.content_margin_right = 14
+	b.content_margin_top = 8
+	b.content_margin_bottom = 8 + lip_px
+	return b
+
+
+## A square button showing a drawn icon (Icons) instead of text.
+static func icon_button(icon_name: String, kind: Btn = Btn.PRIMARY, size: float = 50.0, icon_size: float = 26.0) -> Button:
+	var b := button("", kind, 18, size)
+	b.custom_minimum_size.x = size
+	tighten(b, 0.0)
+	var art := Icons.make(icon_name, icon_size)
+	art.name = "Icon"
+	art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	art.offset_bottom = -LIP
+	b.add_child(art)
 	return b
 
 

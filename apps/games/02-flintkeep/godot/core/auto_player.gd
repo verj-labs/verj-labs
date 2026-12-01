@@ -6,8 +6,8 @@ extends RefCounted
 
 ## Which cash upgrades the bot buys, and how keen it is (lower = sooner).
 const WEIGHTS := {
-	"damage": 1.0, "health": 1.0, "rate": 1.2, "regen": 1.3, "crit_chance": 1.3, "crit_factor": 1.6,
-	"multishot": 1.6, "bounce": 1.8, "armor": 1.4, "absolute": 1.8, "lifesteal": 2.0, "bounty": 1.3,
+	"damage": 1.0, "health": 1.0, "rate": 1.2, "regen": 1.3, "crit_factor": 2.0,
+	"multishot": 1.6, "targets": 2.0, "bounce": 1.8, "armor": 1.4, "absolute": 1.8, "lifesteal": 2.0, "bounty": 1.3,
 	"wave_cash": 1.5, "wall_regen": 2.0, "push_chance": 2.5,
 }
 const ADDON_WEIGHTS := {"crit": 1.2, "multishot": 1.4, "bounce": 1.5, "push": 2.5}
@@ -54,6 +54,17 @@ static func _buy_one(b: Battle) -> bool:
 	return (options[0][1] as Callable).call()
 
 
+## Takes the rarest card on offer (ties: the first), as a player chasing big cards would.
+static func pick_card(b: Battle) -> void:
+	if b.card_offer.is_empty():
+		return
+	var best: String = b.card_offer[0]
+	for id in b.card_offer:
+		if Cards.RARITY_ORDER.find(Cards.rarity_of(id)) > Cards.RARITY_ORDER.find(Cards.rarity_of(best)):
+			best = id
+	b.choose_card(best)
+
+
 ## Mixes weapons: mostly muskets, plus an anti-air or splash tower when they are unlocked.
 static func _next_weapon(b: Battle) -> String:
 	var counts := {}
@@ -78,9 +89,7 @@ static func play(research: Dictionary, tier: int, seed_value: int, max_wave: int
 		if since >= think_every:
 			since = 0.0
 			think(b)
-			if not b.perk_offer.is_empty():
-				b.choose_perk(b.perk_offer[0])
+			pick_card(b)
 			for id in Powers.ORDER:
 				b.cast(id)
-			b.cast_hero()
 	return b

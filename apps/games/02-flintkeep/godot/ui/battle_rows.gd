@@ -26,7 +26,7 @@ static func _price_label(prefix: String, price: Callable) -> Callable:
 ## What an add-on does right now, using the Keep's current values.
 static func addon_effect(b: Battle, id: String) -> String:
 	match id:
-		"crit": return "%s · ×%.1f dmg" % [Num.pct(b.crit_chance()), b.stat("crit_factor")]
+		"crit": return "%s · ×%.1f dmg" % [Num.pct(b.crit_chance()), b.crit_factor()]
 		"multishot": return "%s · +%d target%s" % [Num.pct(b.multishot_chance()), b.multishot_targets(), "" if b.multishot_targets() == 1 else "s"]
 		"bounce": return "%s to bounce" % Num.pct(b.bounce_chance())
 		"push": return "%s to push" % Num.pct(b.push_chance())
@@ -63,7 +63,8 @@ static func tower_cards(b: Battle) -> Array[Control]:
 	var up_label := func() -> String:
 		var total := b.upgrade_all_cost()
 		return "Build a tower" if total < 0.0 else "All " + Num.price(total)
-	cards.append(UpgradeCard.make("Upgrade all", up_value, up_label, b.cheapest_tower_upgrade, func() -> float: return b.cash, b.upgrade_all_towers))
+	cards.append(UpgradeCard.make("Upgrade all", up_value, up_label, b.cheapest_tower_upgrade, func() -> float: return b.cash, b.upgrade_all_towers,
+		Kit.Btn.BUY, "Raises every tower one level, cheapest first, as far as your cash goes. Each level adds 10% damage and a little fire rate and range."))
 	var focus_value := func() -> String:
 		var seen := {}
 		for slot in b.slots:
@@ -82,7 +83,8 @@ static func tower_cards(b: Battle) -> Array[Control]:
 		b.set_focus_all(FOCUS_ORDER[(i + 1) % FOCUS_ORDER.size()])
 		return true
 	var has_tower := func() -> float: return 0.0 if int(count.call()) > 0 else -1.0
-	cards.append(UpgradeCard.make("Targeting (all)", focus_value, func() -> String: return "Change", has_tower, func() -> float: return 1.0, cycle, Kit.Btn.SECONDARY))
+	cards.append(UpgradeCard.make("Targeting (all)", focus_value, func() -> String: return "Change", has_tower, func() -> float: return 1.0, cycle, Kit.Btn.SECONDARY,
+		"Which enemy every tower shoots first: the first to reach the Keep, the strongest, the closest to the tower, or flyers."))
 	for id in Defs.ADDON_ORDER:
 		var addon: Dictionary = Defs.ADDONS[id]
 		var value := func() -> String:
@@ -96,7 +98,8 @@ static func tower_cards(b: Battle) -> Array[Control]:
 			if total < 0.0:
 				return "All have it" if int(count.call()) > 0 else "Build a tower"
 			return "All " + Num.price(total)
-		cards.append(UpgradeCard.make(addon["name"] + " (all)", value, label, next, func() -> float: return b.cash, b.buy_addon_all.bind(id)))
+		cards.append(UpgradeCard.make(addon["name"] + " (all)", value, label, next, func() -> float: return b.cash, b.buy_addon_all.bind(id),
+			Kit.Btn.BUY, addon["about"] + ". Bought per tower; each one costs more than the last."))
 	return cards
 
 
@@ -112,44 +115,18 @@ static func upgrade_cards(b: Battle, tab: String) -> Array[Control]:
 				return now + "  (max)"
 			return now + ARROW + Upgrades.show(id, Upgrades.value(id, b.level(id) + 1))
 		var label := func() -> String: return "Max" if b.upgrade_maxed(id) else Num.price(b.upgrade_cost(id))
-		cards.append(UpgradeCard.make(Upgrades.LIST[id]["name"], value, label, price, func() -> float: return b.cash, b.buy_upgrade.bind(id)))
+		var info: String = Upgrades.ABOUT.get(id, "")
+		if Upgrades.LIST[id]["max"] > 0:
+			info += "\nUp to " + Upgrades.show(id, Upgrades.value(id, Upgrades.LIST[id]["max"])) + "."
+		cards.append(UpgradeCard.make(Upgrades.LIST[id]["name"], value, label, price, func() -> float: return b.cash, b.buy_upgrade.bind(id), Kit.Btn.BUY, info))
 	return cards
 
 
-## The Powers tab: the hero's ability first (if a hero came along), then the powers: cast now,
-## or let one cast itself.
+## The Powers tab: each power with a switch that lets it cast itself when ready.
 static func power_cards(b: Battle) -> Array[Control]:
 	var cards: Array[Control] = []
-	if b.hero != "":
-		var h: Dictionary = Heroes.LIST[b.hero]
-		var status := func() -> String:
-			if b.rally_left > 0.0:
-				return "Rallying: %ds" % int(ceil(b.rally_left))
-			return ("Ready" if b.hero_cd <= 0.0 else "Ready in %ds" % int(ceil(b.hero_cd))) + ("  ·  auto" if b.hero_auto else "")
-		cards.append(UpgradeCard.make("%s: %s" % [h["name"], h["ability"]], status, func() -> String: return "Cast",
-			func() -> float: return 0.0 if b.hero_ready() else -1.0, func() -> float: return 1.0, b.cast_hero, Kit.Btn.SECONDARY))
-		var toggle := func() -> bool:
-			b.hero_auto = not b.hero_auto
-			return true
-		cards.append(UpgradeCard.make("Auto-cast " + h["ability"], func() -> String: return h["passive"],
-			func() -> String: return "Auto: on" if b.hero_auto else "Auto: off", func() -> float: return 0.0, func() -> float: return 1.0, toggle, Kit.Btn.PRIMARY))
 	for id in Powers.ORDER:
-		var p: Dictionary = Powers.LIST[id]
-		var status := func() -> String:
-			if b.power_level(id) < 1:
-				return "Unlock it in the labs"
-			var cd: float = b.power_cd[id]
-			return ("Ready" if cd <= 0.0 else "Ready in %ds" % int(ceil(cd))) + ("  ·  auto" if b.power_auto[id] else "")
-		var label := func() -> String: return "Locked" if b.power_level(id) < 1 else "Cast"
-		var price := func() -> float: return 0.0 if b.power_ready(id) else -1.0
-		cards.append(UpgradeCard.make(p["name"], status, label, price, func() -> float: return 1.0, b.cast.bind(id), Kit.Btn.SECONDARY))
-		var auto_label := func() -> String: return "Auto: on" if b.power_auto[id] else "Auto: off"
-		var toggle := func() -> bool:
-			b.power_auto[id] = not b.power_auto[id]
-			return true
-		var unlocked := func() -> float: return 0.0 if b.power_level(id) >= 1 else -1.0
-		cards.append(UpgradeCard.make(p["about"], func() -> String: return "Cooldown %ds" % int(Powers.cooldown(id, maxi(b.power_level(id), 1))),
-			auto_label, unlocked, func() -> float: return 1.0, toggle, Kit.Btn.PRIMARY))
+		cards.append(PowerCard.make(b, id))
 	return cards
 
 

@@ -25,7 +25,6 @@ func _initialize() -> void:
 	profile.data = ProfileData.new()
 	profile.data.research = {"musket": 10, "cannon": 10, "volley": 8, "sniper": 6, "arcane": 4, "ring_2": 1, "ring_3": 1}
 	profile.data.workshop = {"damage": 10, "health": 10, "towers": 10}
-	profile.data.tutorial_done = true
 	profile.data.day_mode = _opts.get("day", "night")  # night has the most lights to draw
 	var main: Control = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
@@ -63,7 +62,7 @@ func _setup() -> void:
 	var b := _b
 	b.cash = 1e18
 	b.wave = 59
-	for id in ["damage", "rate", "crit_chance", "crit_factor", "multishot", "bounce", "push_chance", "health", "regen", "armor", "thorns"]:
+	for id in ["damage", "rate", "targets", "crit_factor", "multishot", "bounce", "push_chance", "health", "regen", "armor", "thorns"]:
 		b.levels[id] = mini(30, Upgrades.LIST[id]["max"]) if Upgrades.LIST[id]["max"] > 0 else 30
 	var weapons := ["musket", "cannon", "volley", "sniper", "arcane"]
 	for i in b.slots.size():

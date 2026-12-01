@@ -1,6 +1,6 @@
 extends SceneTree
-## Smoke test of the whole loop through the real screens: menu -> battle -> retreat ->
-## summary -> research -> start research -> menu. Fails loudly on script errors.
+## Smoke test of the whole loop through the real screens: menu -> battle -> save and continue
+## -> retreat -> summary -> research -> start research -> menu. Fails loudly on script errors.
 ##   godot --path godot -s ../tools/flow_check.gd -- [screenshot dir]
 
 func _initialize() -> void:
@@ -20,11 +20,7 @@ func _initialize() -> void:
 	# tap the north slot through the real input path
 	var view: Node2D = battle_screen.view
 	var slot_pos: Vector2 = view.position + (BattleView.proj(b.slots[0].pos) + Vector2(0, -WallDrawer.HEIGHT - 3.0)) * view.zoom
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
-	click.pressed = true
-	click.position = slot_pos
-	battle_screen._on_field_input(click)
+	battle_screen._on_tap(slot_pos)
 	_expect(battle_screen.view.selected_slot == 0, "tapping a slot selects it (got %d)" % battle_screen.view.selected_slot)
 	await create_timer(0.3).timeout
 	await _shot(out_dir, "flow_slot")
@@ -33,6 +29,22 @@ func _initialize() -> void:
 	battle_screen.view.speed = 3.0
 	await create_timer(6.0).timeout
 	_expect(b.wave >= 1 and not b.over, "battle runs")
+	# save the run, leave, and continue it from the menu
+	var wave := b.wave
+	battle_screen._save_run()
+	main.show_menu()
+	await create_timer(0.3).timeout
+	await _shot(out_dir, "flow_continue")
+	_expect(not profile.data.saved_run.is_empty(), "run saved")
+	main.continue_battle()
+	await create_timer(0.5).timeout
+	battle_screen = _screen(main)
+	b = battle_screen.battle
+	_expect(b.wave == wave, "continued at wave %d (got %d)" % [wave, b.wave])
+	_expect(b.slots[0].tower != null, "with its towers")
+	battle_screen._panel.set_open(false)
+	await create_timer(0.4).timeout
+	await _shot(out_dir, "flow_folded")
 	battle_screen._pause()
 	await create_timer(0.3).timeout
 	await _shot(out_dir, "flow_pause")
@@ -40,6 +52,7 @@ func _initialize() -> void:
 	await create_timer(0.3).timeout
 	await _shot(out_dir, "flow_summary")
 	_expect(profile.data.runs == 1, "run recorded")
+	_expect(profile.data.saved_run.is_empty(), "an ended run is not offered to continue")
 	_expect(profile.data.coins > 0.0, "coins banked (%.1f)" % profile.data.coins)
 	battle_screen.finished.emit("research")
 	await create_timer(0.3).timeout

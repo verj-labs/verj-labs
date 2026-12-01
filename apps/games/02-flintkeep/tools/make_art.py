@@ -452,28 +452,6 @@ def human(coat, extra_back="", hat="", hand="", step=False):
     return svg(40, 48, b)
 
 
-def captain():
-    hat = '<path d="M9 9 Q20 -1 31 9 Q20 6 9 9 Z" fill="#1f2a44"/><path d="M8 9 Q20 4 32 9 L30 11 Q20 8 10 11 Z" fill="#2c3a60"/><circle cx="20" cy="6" r="1.4" fill="url(#gold)"/>'
-    sabre = '<path d="M30 22 Q38 14 37 6" fill="none" stroke="#dfe4ee" stroke-width="2" stroke-linecap="round"/><rect x="28" y="22" width="5" height="2.4" rx="1" fill="url(#gold)"/>'
-    epaulettes = '<rect x="9" y="20" width="6" height="3" rx="1.5" fill="url(#gold)"/><rect x="25" y="20" width="6" height="3" rx="1.5" fill="url(#gold)"/>'
-    return human("roofBlue", hat=hat + epaulettes, hand=sabre)
-
-
-def engineer():
-    goggles = '<path d="M12 9 Q20 3 28 9 L28 11 L12 11 Z" fill="#7a4a22"/><rect x="13" y="9" width="14" height="4" rx="2" fill="#5a3a1e"/><circle cx="17" cy="11" r="2" fill="#9ff4ff"/><circle cx="23" cy="11" r="2" fill="#9ff4ff"/>'
-    apron = '<path d="M14 24 L26 24 L27 39 L13 39 Z" fill="#e8dcc0" opacity="0.95"/>'
-    wrench = '<line x1="31" y1="34" x2="35" y2="18" stroke="#9aa1ae" stroke-width="2.4" stroke-linecap="round"/><circle cx="35.5" cy="16" r="3" fill="#9aa1ae"/><circle cx="35.5" cy="16" r="1.3" fill="#ffe2c4" stroke="none"/>'
-    return human("wood", hat=goggles + apron, hand=wrench)
-
-
-def archmage():
-    hat = '<path d="M10 9 L20 -6 L30 9 Z" fill="url(#wyvern)"/><path d="M7 9 Q20 5 33 9 L31 11 Q20 8 9 11 Z" fill="#5a2f94"/><circle cx="17" cy="2" r="1" fill="#ffe066"/><circle cx="23" cy="5" r="0.9" fill="#ffe066"/>'
-    beard = '<path d="M14 16 Q20 28 26 16 Q20 20 14 16 Z" fill="#f4f1ff"/>'
-    staff = '<line x1="33" y1="6" x2="31" y2="44" stroke="#6b4524" stroke-width="2.2"/><circle cx="33" cy="5" r="4" fill="url(#violet)"/>'
-    robe = '<path d="M11 21 Q20 16 29 21 L31 44 Q20 47 9 44 Z" fill="url(#wyvern)"/>'
-    return human("wyvern", extra_back=robe, hat=hat + beard, hand=staff)
-
-
 # --- Meadow decorations ------------------------------------------------------------------------------
 
 def decor_bush():
@@ -557,7 +535,6 @@ ART = {
     "decor_rock": decor_rock, "decor_mushroom": decor_mushroom,
     "wyvern": lambda: wyvern(True), "wyvern_b": lambda: wyvern(False), "juggernaut": juggernaut,
     "warlord": warlord, "golem": golem, "dragon": lambda: dragon(True), "dragon_b": lambda: dragon(False),
-    "captain": captain, "engineer": engineer, "archmage": archmage,
     "coin": coin, "cash": cash, "heart": heart, "gem": gem,
 }
 

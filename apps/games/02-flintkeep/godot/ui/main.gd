@@ -15,6 +15,7 @@ func show_menu() -> void:
 	Sfx.music("menu")
 	var menu := MenuScreen.new()
 	menu.play.connect(show_battle)
+	menu.resume.connect(continue_battle)
 	menu.research.connect(show_research)
 	_swap(menu)
 
@@ -23,6 +24,18 @@ func show_battle(tier: int) -> void:
 	_last_tier = tier
 	Sfx.music("battle")
 	var battle := BattleScreen.new(tier)
+	battle.finished.connect(_after_battle)
+	_swap(battle)
+
+
+## Continues the run saved in the profile.
+func continue_battle() -> void:
+	var saved: Dictionary = Profile.data.saved_run
+	if saved.is_empty():
+		return
+	_last_tier = int(saved.get("tier", 1))
+	Sfx.music("battle")
+	var battle := BattleScreen.new(_last_tier, saved)
 	battle.finished.connect(_after_battle)
 	_swap(battle)
 

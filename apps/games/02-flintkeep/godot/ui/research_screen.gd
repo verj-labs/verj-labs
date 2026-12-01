@@ -1,16 +1,17 @@
 class_name ResearchScreen
 extends Control
-## Spend coins on permanent upgrades: the Workshop (buy now, or research for 40% of the price)
-## and the Labs. Research keeps going while the game is closed, and can be opened mid-battle.
-## You start with one lab; more lab slots cost gems. Labs can be finished early with coins
-## (workshop items) or gems.
+## Spend coins on permanent upgrades: the Workshop (stat levels) and the Labs (unlocks), both
+## researched in a lab over time. Research keeps going while the game is closed, and can be
+## opened mid-battle. You start with one lab and can buy up to ten with gems; gems also finish
+## research early.
 
 signal back
 
-const GROUP_ICONS := {"Command": "keep", "Arsenal": "cannon", "Powers": "arcane", "Fortress": "slot"}
+const GROUP_ICONS := {"Command": "keep", "Labs": "gem", "Arsenal": "cannon", "Powers": "arcane", "Fortress": "slot"}
+const LAB_LIST_MAX := 176.0  ## more labs than fit scroll inside their box
 
 var _coins_label: Label
-var _lab_rows: Array = []  ## [meter, finish-with-coins button, finish-with-gems button]
+var _lab_rows: Array = []  ## [meter, finish-with-gems button]
 var _lab_list: VBoxContainer
 var _slot_button: Button
 var _gems_label: Label
@@ -61,8 +62,12 @@ func _ready() -> void:
 	col.add_child(tabs)
 	var labs := Kit.panel_container(Kit.wood())
 	_labs_box = labs
+	var lab_scroll := TouchScroll.new()
+	lab_scroll.name = "LabScroll"
+	labs.add_child(lab_scroll)
 	_lab_list = Kit.vbox(8)
-	labs.add_child(_lab_list)
+	_lab_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lab_scroll.add_child(_lab_list)
 	col.add_child(labs)
 	_build_labs()
 
@@ -76,7 +81,7 @@ func _ready() -> void:
 	scroll.add_child(holder)
 	_workshop_list = Kit.vbox(8)
 	holder.add_child(_workshop_list)
-	_workshop_list.add_child(Kit.label("Instant, permanent upgrades. Expensive, and they stack.", 18, Pal.WHITE, Fonts.bold(), HORIZONTAL_ALIGNMENT_CENTER, true))
+	_workshop_list.add_child(Kit.label("Permanent upgrades, researched in a lab. They stack.", 18, Pal.WHITE, Fonts.bold(), HORIZONTAL_ALIGNMENT_CENTER, true))
 	for id in Workshop.ORDER:
 		var row := _workshop_row(id)
 		_workshop_list.add_child(row)
@@ -112,33 +117,23 @@ func _workshop_row(id: String) -> UpgradeRow:
 	var item: Dictionary = Workshop.ITEMS[id]
 	var title := func() -> String: return "%s  ·  Lv %d" % [item["name"], data.workshop_level(id)]
 	var detail := func() -> String:
-		return Workshop.describe(id, data.workshop_level(id)) + "   ·   lab " + Num.duration(Workshop.seconds(id, data.workshop_level(id))).to_lower()
-	var price := func() -> float: return -1.0 if Workshop.maxed(id, data.workshop_level(id)) else data.workshop_cost(id)
-	var label := func() -> String: return "Max" if Workshop.maxed(id, data.workshop_level(id)) else "Buy " + Num.fmt(data.workshop_cost(id))
-	var buy := func() -> bool:
-		var ok := data.buy_workshop(id)
-		if ok:
-			Sfx.play("upgrade", 0.0)
-			Profile.save_game()
-			Profile.changed.emit()
-		return ok
+		return Workshop.describe(id, data.workshop_level(id)) + "   ·   " + Num.duration(data.workshop_seconds(id)).to_lower()
 	var research_price := func() -> float:
 		var block := data.workshop_blocker(id)
-		return -1.0 if block != "" and block != "NEED COINS" else Workshop.research_cost(id, data.workshop_level(id))
+		return -1.0 if block != "" and block != "NEED COINS" else data.workshop_research_cost(id)
 	var research_label := func() -> String:
 		match data.workshop_blocker(id):
 			"MAX": return "Max"
 			"IN LAB": return "In lab"
-			"LABS BUSY": return "Labs busy"
-		return "Lab " + Num.fmt(Workshop.research_cost(id, data.workshop_level(id)))
+			"LABS BUSY": return "Busy"
+		return Num.fmt(data.workshop_research_cost(id))
 	var research := func() -> bool:
 		var ok: bool = Profile.start_workshop_research(id)
 		if ok:
 			_build_labs()
 		return ok
-	var buy_now := {"label": label, "price": price, "run": buy, "kind": Kit.Btn.PRIMARY, "wallet": func() -> float: return data.coins}
-	var lab_it := {"label": research_label, "price": research_price, "run": research, "kind": Kit.Btn.SECONDARY, "wallet": func() -> float: return data.coins}
-	return UpgradeRow.make(title, detail, [buy_now, lab_it], Pal.TEXT)
+	var lab_it := {"label": research_label, "price": research_price, "run": research, "kind": Kit.Btn.PRIMARY, "wallet": func() -> float: return data.coins}
+	return UpgradeRow.make(title, detail, [lab_it], Pal.TEXT)
 
 
 func _row(id: String) -> UpgradeRow:
@@ -186,19 +181,15 @@ func _build_labs() -> void:
 	_lab_rows.clear()
 	for i in Profile.data.labs.size():
 		var row := Kit.hbox(6)
-		var m := Meter.new(Color("#b45cff"), 46, 17)
+		var m := Meter.new(Color("#b45cff"), 40, 16)
 		m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(m)
-		var coin_btn := Kit.button("", Kit.Btn.PRIMARY, 16, 46)
-		coin_btn.custom_minimum_size.x = 92
-		coin_btn.pressed.connect(func() -> void: _finish(i, false))
-		row.add_child(coin_btn)
-		var gem_btn := Kit.button("", Kit.Btn.SECONDARY, 16, 46)
-		gem_btn.custom_minimum_size.x = 86
-		gem_btn.pressed.connect(func() -> void: _finish(i, true))
+		var gem_btn := Kit.button("", Kit.Btn.SECONDARY, 16, 44)
+		gem_btn.custom_minimum_size.x = 96
+		gem_btn.pressed.connect(_finish.bind(i))
 		row.add_child(gem_btn)
 		_lab_list.add_child(row)
-		_lab_rows.append([m, coin_btn, gem_btn])
+		_lab_rows.append([m, gem_btn])
 	var price := Profile.data.next_slot_gems()
 	_slot_button = null
 	if price >= 0:
@@ -212,11 +203,14 @@ func _build_labs() -> void:
 			else:
 				Sfx.play("denied"))
 		_lab_list.add_child(_slot_button)
+	var rows := _lab_rows.size() + (1 if _slot_button != null else 0)
+	var scroll := _labs_box.get_node("LabScroll") as Control
+	scroll.custom_minimum_size.y = minf(rows * 52.0, LAB_LIST_MAX)
 
 
-func _finish(lab: int, with_gems: bool) -> void:
+func _finish(lab: int) -> void:
 	var data := Profile.data
-	var ok := data.finish_with_gems(lab, Profile.now()) if with_gems else data.finish_with_coins(lab, Profile.now())
+	var ok := data.finish_with_gems(lab, Profile.now())
 	if ok:
 		Sfx.play("research_done", 0.0)
 		Profile.save_game()
@@ -240,21 +234,15 @@ func _refresh() -> void:
 	var now := Profile.now()
 	for i in _lab_rows.size():
 		var m: Meter = _lab_rows[i][0]
-		var coin_btn: Button = _lab_rows[i][1]
-		var gem_btn: Button = _lab_rows[i][2]
+		var gem_btn: Button = _lab_rows[i][1]
 		var id: String = data.labs[i]["id"]
 		if id == "":
 			m.set_state(0.0, "Lab %d is idle" % (i + 1))
-			coin_btn.visible = false
 			gem_btn.visible = false
 			continue
 		var total: float = maxf(float(data.labs[i].get("total", 0.0)), 1.0)
 		var left := data.seconds_left(i, now)
 		m.set_state(1.0 - left / total, "%s  ·  %s" % [_lab_name(id), Num.duration(left).to_lower()])
-		var coins := data.finish_coin_cost(i, now)
-		coin_btn.visible = coins >= 0.0
-		coin_btn.text = "Now " + Num.fmt(coins)
-		coin_btn.disabled = coins > data.coins
 		var gems := data.finish_gem_cost(i, now)
 		gem_btn.visible = true
 		gem_btn.text = "%d gem%s" % [gems, "" if gems == 1 else "s"]

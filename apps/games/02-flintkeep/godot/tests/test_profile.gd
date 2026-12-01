@@ -38,12 +38,36 @@ func test_one_lab_to_start_and_more_bought_with_gems() -> void:
 	eq(p.blocker("siege"), "LABS BUSY")
 	eq(p.blocker("coin_bonus"), "IN LAB", "the same research cannot run twice")
 	check(not p.buy_lab_slot(), "no gems, no slot")
-	p.gems = 200
-	check(p.buy_lab_slot(), "slot 2 for 150 gems")
+	p.gems = 150
+	check(p.buy_lab_slot(), "slot 2 for 100 gems")
 	eq(p.gems, 50)
 	eq(p.labs.size(), 2)
 	check(p.start("siege", 0.0), "the second lab works")
 	eq(p.next_slot_gems(), Research.LAB_SLOT_GEMS[1], "slot 3 costs more")
+	p.gems = 100000
+	while p.buy_lab_slot():
+		pass
+	eq(p.labs.size(), Research.MAX_LABS, "up to ten labs")
+	eq(p.next_slot_gems(), -1)
+
+
+func test_lab_speed_and_discount_research() -> void:
+	var p := _rich()
+	var secs := p.next_seconds("siege")
+	var cost := p.next_cost("siege")
+	p.research["lab_speed"] = 10
+	p.research["lab_discount"] = 10
+	check(p.next_seconds("siege") < secs * 0.8, "faster")
+	check(p.next_cost("siege") < cost * 0.8, "cheaper")
+	check(p.workshop_research_cost("damage") < Workshop.research_cost("damage", 0), "workshop research too")
+
+
+func test_game_speed_goes_in_half_steps_to_10x() -> void:
+	near(Research.max_speed(0), 1.0, 0.001)
+	near(Research.max_speed(1), 1.5, 0.001)
+	near(Research.max_speed(int(Research.ITEMS["game_speed"]["max"])), 10.0, 0.001, "10x at the top")
+	var four := Research.seconds("game_speed", 5)
+	check(four > 4.0 * 86400.0 and four < 6.0 * 86400.0, "4x takes about five days (%s)" % Num.duration(four))
 
 
 func test_research_finishes_when_time_is_up() -> void:
@@ -128,14 +152,11 @@ func test_old_stat_research_moves_to_the_workshop() -> void:
 	eq(copy.level("cannon"), 2, "weapon research stays research")
 
 
-func test_workshop_is_instant_and_expensive() -> void:
+func test_workshop_levels_get_dearer() -> void:
 	var p := ProfileData.new()
-	p.coins = 100.0
-	check(not p.buy_workshop("damage"), "150 coins needed")
-	p.coins = 1000.0
-	check(p.buy_workshop("damage"), "bought")
-	eq(p.workshop_level("damage"), 1)
-	check(p.workshop_cost("damage") > Workshop.cost("damage", 0), "and the next costs more")
+	p.workshop["damage"] = 1
+	check(p.workshop_research_cost("damage") > Workshop.research_cost("damage", 0), "the next level costs more")
+	check(not p.has_method("buy_workshop"), "no instant coin buys: workshop levels are researched")
 
 
 
@@ -151,26 +172,17 @@ func test_workshop_items_can_be_researched_for_less() -> void:
 	p.coins = 1000.0
 	var full := Workshop.cost("damage", 0)
 	check(p.start_workshop_research("damage", 0.0), "researching")
-	near(p.coins, 1000.0 - Workshop.research_cost("damage", 0), 0.01, "40% of the price")
-	check(Workshop.research_cost("damage", 0) < full, "cheaper than buying")
-	check(not p.buy_workshop("damage"), "cannot also buy it while it is in the lab")
+	near(p.coins, 1000.0 - Workshop.research_cost("damage", 0), 0.01, "40% of the listed price")
+	check(Workshop.research_cost("damage", 0) < full, "cheaper than the listed price")
+	check(not p.start_workshop_research("damage", 0.0), "cannot research it twice at once")
 	p.finish_due(Workshop.seconds("damage", 0))
 	eq(p.workshop_level("damage"), 1, "the level arrives when the lab finishes")
 
 
-func test_finishing_early_costs_less_as_time_runs_down() -> void:
+func test_finishing_early_costs_gems() -> void:
 	var p := ProfileData.new()
 	p.coins = 10000.0
-	p.start_workshop_research("damage", 0.0)
-	var secs := Workshop.seconds("damage", 0)
-	var at_start := p.finish_coin_cost(0, 0.0)
-	var halfway := p.finish_coin_cost(0, secs / 2.0)
-	near(at_start, Workshop.cost("damage", 0) - Workshop.research_cost("damage", 0), 1.0, "right away: the rest of the price")
-	check(halfway < at_start, "cheaper later")
-	check(p.finish_with_coins(0, secs / 2.0), "finished with coins")
-	eq(p.workshop_level("damage"), 1)
 	p.start("coin_bonus", 0.0)
-	eq(p.finish_coin_cost(0, 0.0), -1.0, "lab research only finishes early with gems")
 	p.gems = 50
 	var gems := p.finish_gem_cost(0, 0.0)
 	check(p.finish_with_gems(0, 0.0), "finished with gems")
@@ -180,11 +192,24 @@ func test_finishing_early_costs_less_as_time_runs_down() -> void:
 
 func test_milestones_pay_gems_once() -> void:
 	var p := ProfileData.new()
+	for kind in Defs.CHAMPIONS:  # champion gems are tested on their own
+		p.milestones["c:" + kind] = true
 	eq(p.reach_wave(1, 49), 0)
 	eq(p.reach_wave(1, 50), Research.MILESTONE_GEMS[0], "wave 50 pays")
 	eq(p.reach_wave(1, 60), 0, "only once")
 	eq(p.reach_wave(2, 120), Research.MILESTONE_GEMS[0] + Research.MILESTONE_GEMS[1], "each tier has its own")
 	eq(p.gems, Research.MILESTONE_GEMS[0] * 2 + Research.MILESTONE_GEMS[1])
+
+
+func test_surviving_a_champion_pays_gems_once() -> void:
+	var p := ProfileData.new()
+	for i in Research.MILESTONE_WAVES.size():  # wave milestones are tested on their own
+		for tier in range(1, 4):
+			p.milestones["%d:%d" % [tier, Research.MILESTONE_WAVES[i]]] = true
+	eq(p.reach_wave(1, 50), 0, "reaching the Warlord is not beating him")
+	eq(p.reach_wave(1, 51), Defs.CHAMPION_GEMS, "surviving his wave pays")
+	eq(p.reach_wave(2, 51), 0, "once, in any tier")
+	eq(p.reach_wave(1, 160), Defs.CHAMPION_GEMS * 2, "the next two")
 
 
 func test_missions_pay_a_few_gems() -> void:

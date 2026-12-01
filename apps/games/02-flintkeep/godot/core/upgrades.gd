@@ -5,7 +5,11 @@ extends RefCounted
 ##   "mult": value = start * step^level          (compounds: damage, health ...)
 ##   "add":  value = start + step * level, capped (chances, flat bonuses ...)
 ## max is a level cap (0 = none). "unlock" (optional) is the price of the first level, which
-## switches the feature on (thorns spikes the walls). Values are read through Battle.stat(id).
+## switches the feature on (thorns spikes the walls). "late" (optional) makes the last levels
+## much dearer: the price is multiplied by exp(late * (level / max)^3), so the top of a long
+## upgrade (wall regeneration to 10%) is a real goal. Values are read through Battle.stat(id).
+## Capped upgrades stay capped: only cards (Cards) go past a cap. Critical chance is not an
+## upgrade at all (see Battle.CRIT_BASE).
 ## Rule: every upgrade gets pricier faster than it gets stronger (and income upgrades much
 ## faster), so a run's power grows a little slower than the enemies and every run ends. How far
 ## it gets is set by research and the workshop, whose bonuses multiply (see docs/DECISIONS.md).
@@ -17,9 +21,9 @@ const LIST := {
 	"damage": {"tab": "Attack", "name": "Damage", "kind": "mult", "start": 10.0, "step": 1.1, "base": 6.0, "growth": 1.13, "max": 0},
 	"rate": {"tab": "Attack", "name": "Fire rate", "kind": "add", "start": 1.2, "step": 0.04, "base": 10.0, "growth": 1.14, "max": 70},
 	"range": {"tab": "Attack", "name": "Range", "kind": "add", "start": 58.0, "step": 1.5, "base": 12.0, "growth": 1.3, "max": 20},
-	"crit_chance": {"tab": "Attack", "name": "Critical chance", "kind": "add", "start": 0.0, "step": 0.01, "base": 15.0, "growth": 1.11, "max": 80},
 	"crit_factor": {"tab": "Attack", "name": "Critical damage", "kind": "add", "start": 1.5, "step": 0.1, "base": 18.0, "growth": 1.12, "max": 0},
 	"multishot": {"tab": "Attack", "name": "Multishot", "kind": "add", "start": 0.0, "step": 0.02, "base": 30.0, "growth": 1.13, "max": 40},
+	"targets": {"tab": "Attack", "name": "Multishot targets", "kind": "add", "start": 1.0, "step": 1.0, "base": 60.0, "growth": 1.55, "max": 10},
 	"bounce": {"tab": "Attack", "name": "Bounce", "kind": "add", "start": 0.0, "step": 0.02, "base": 30.0, "growth": 1.13, "max": 40},
 	"push_chance": {"tab": "Attack", "name": "Pushback chance", "kind": "add", "start": 0.0, "step": 0.02, "base": 25.0, "growth": 1.13, "max": 40},
 	"push_dist": {"tab": "Attack", "name": "Pushback distance", "kind": "add", "start": 2.0, "step": 0.75, "base": 25.0, "growth": 1.18, "max": 24},
@@ -31,13 +35,39 @@ const LIST := {
 	"thorns": {"tab": "Defense", "name": "Thorns", "kind": "add", "start": 0.0, "step": 0.02, "base": 25.0, "growth": 1.14, "max": 40, "unlock": 400.0},
 	"lifesteal": {"tab": "Defense", "name": "Lifesteal", "kind": "add", "start": 0.0, "step": 0.001, "base": 30.0, "growth": 1.12, "max": 50},
 	# --- Walls (sections are bought on the field; these improve every wall)
-	"wall_regen": {"tab": "Walls", "name": "Wall regeneration", "kind": "add", "start": 0.001, "step": 0.001, "base": 20.0, "growth": 1.15, "max": 29},
+	"wall_regen": {"tab": "Walls", "name": "Wall regeneration", "kind": "add", "start": 0.001, "step": 0.001, "base": 20.0, "growth": 1.1, "max": 99, "late": 6.0},
 	# --- Economy
 	"bounty": {"tab": "Economy", "name": "Cash bounty", "kind": "mult", "start": 1.0, "step": 1.02, "base": 15.0, "growth": 1.16, "max": 0},
-	"coin_bounty": {"tab": "Economy", "name": "Coin bounty", "kind": "mult", "start": 1.0, "step": 1.03, "base": 20.0, "growth": 1.15, "max": 0},
+	"coin_bounty": {"tab": "Economy", "name": "Coin bounty", "kind": "add", "start": 1.0, "step": 0.04, "base": 25.0, "growth": 1.2, "max": 40},
 	"wave_cash": {"tab": "Economy", "name": "Cash per wave", "kind": "mult", "start": 8.0, "step": 1.025, "base": 15.0, "growth": 1.16, "max": 0},
-	"wave_coins": {"tab": "Economy", "name": "Coins per wave", "kind": "mult", "start": 2.0, "step": 1.08, "base": 30.0, "growth": 1.17, "max": 0},
+	"wave_coins": {"tab": "Economy", "name": "Coins per wave", "kind": "add", "start": 1.0, "step": 0.25, "base": 30.0, "growth": 1.2, "max": 40},
 	"interest": {"tab": "Economy", "name": "Interest", "kind": "add", "start": 0.0, "step": 0.005, "base": 25.0, "growth": 1.2, "max": 10},
+}
+
+
+## What each upgrade does, for the info sheet (tap a card's name).
+const ABOUT := {
+	"damage": "How hard the Keep's own bolt hits. Compounds: every level is worth more than the last.",
+	"rate": "Keep shots per second.",
+	"range": "How far the Keep can reach. Enemies inside it are shot before they reach the walls.",
+	"crit_factor": "How much a critical hit multiplies damage. Every shot has a 5% critical chance; cards add more.",
+	"multishot": "Chance that a shot also fires at other enemies in reach. Cards can take it past 80%.",
+	"targets": "How many extra enemies a multishot hits. Cards add up to 3 more.",
+	"bounce": "Chance that a shot jumps on to the next enemy (up to 3 times).",
+	"push_chance": "Chance that a shot knocks a ground enemy back (bosses less).",
+	"push_dist": "How far pushback throws an enemy.",
+	"health": "The Keep's health. The run ends when it falls.",
+	"regen": "Share of the Keep's health it heals every second.",
+	"armor": "Share of every hit on the Keep that is blocked.",
+	"absolute": "A flat amount of damage per second blocked before armour (rings with the add-on too).",
+	"thorns": "Raiders hitting the Keep (or a wall with the add-on) take this share of their damage back.",
+	"lifesteal": "The Keep heals this share of the damage its own shots deal.",
+	"wall_regen": "Share of a wall section's health it mends every second. Broken sections regrow too.",
+	"bounty": "Cash from every kill.",
+	"coin_bounty": "Coins from every kill.",
+	"wave_cash": "Cash paid at the start of every wave.",
+	"wave_coins": "Coins paid at the start of every wave.",
+	"interest": "At each wave, your unspent cash earns this share (up to a limit).",
 }
 
 
@@ -56,11 +86,18 @@ static func value(id: String, level: int) -> float:
 	return u["start"] + u["step"] * level
 
 
-static func price(id: String, level: int) -> float:
+## Price of the next level. `bought` is the levels bought this run (research-given levels do
+## not raise prices); `level` is the current level counting those, for the "late" climb.
+static func price(id: String, bought: int, level: int = -1) -> float:
 	var u: Dictionary = LIST[id]
+	if level < 0:
+		level = bought
 	if level == 0 and u.has("unlock"):
 		return u["unlock"]  # the first level unlocks the feature and costs much more
-	return u["base"] * pow(u["growth"], level)
+	var p: float = u["base"] * pow(u["growth"], bought)
+	if u.has("late") and int(u["max"]) > 0:
+		p *= exp(float(u["late"]) * pow(float(level) / float(u["max"]), 3.0))
+	return p
 
 
 static func maxed(id: String, level: int) -> bool:
@@ -74,14 +111,15 @@ static func show(id: String, v: float) -> String:
 		"rate": return "%.2f/s" % v
 		"range", "push_dist": return "%.1f" % v
 		"crit_factor": return "×%.2f" % v
-		"crit_chance", "multishot", "bounce", "push_chance", "armor", "lifesteal", "interest": return Num.pct(v)
+		"multishot", "bounce", "push_chance", "armor", "lifesteal", "interest": return Num.pct(v)
+		"targets": return "+%d" % int(v)
 		"thorns": return Num.pct(v) + " back"
 		"regen": return Num.pct(v / 100.0) + "/s"
-		"wall_regen": return Num.pct(v) + "/s"
+		"wall_regen": return ("%.1f%%" % (v * 100.0)) + "/s"
 		"bounty", "coin_bounty": return "×%.2f" % v
+		"wave_coins": return "%.2f coins" % v
 		"absolute": return Num.fmt(v) + "/s"
 		"wave_cash": return Num.cash(v)
-		"wave_coins": return "%.1f coins" % v
 	return Num.fmt(v)
 
 
